@@ -667,4 +667,26 @@
     <string name="pref_adb_key_export_adb_keys_format">复制 adb_keys 格式（免弹窗预授权）</string>
     <string name="pref_adb_key_exported_adb_keys_clipboard">已复制 adb_keys 格式公钥到剪贴板</string>
 
+    <string name="sso_card_title">ClawKit 统一登录（免配置）</string>
+    <string name="sso_card_summary">登录后自动同步远控手机配置，并自动向 K60 授权本机公钥</string>
+    <string name="sso_signed_in_title">ClawKit 已登录：%1$s</string>
+    <string name="sso_browser_login_button">SSO 一键登录</string>
+    <string name="sso_password_toggle_button">账号密码登录</string>
+    <string name="sso_password_submit_button">登录并同步设备</string>
+    <string name="sso_server_label">服务器地址</string>
+    <string name="sso_username_label">ClawKit 账号 / 手机号</string>
+    <string name="sso_password_label">密码</string>
+    <string name="sso_sync_now_button">重新同步设备</string>
+    <string name="sso_logout_button">退出登录</string>
+    <string name="sso_starting_hint">正在发起统一登录…</string>
+    <string name="sso_waiting_browser_hint">请在浏览器完成登录，完成后切回本应用即可自动同步…</string>
+    <string name="sso_logging_in_hint">正在验证账号…</string>
+    <string name="sso_syncing_hint">正在下发设备配置并向 K60 自动授权公钥…</string>
+    <string name="sso_sync_summary_authorized">已同步 %1$d 台设备 · 已完成免弹窗公钥授权</string>
+    <string name="sso_sync_summary_queued">已同步 %1$d 台设备 · 公钥授权已入队等待手机在线</string>
+    <string name="sso_sync_success">已同步远控设备：%1$s</string>
+    <string name="sso_failed">登录同步失败：%1$s</string>
+    <string name="sso_timeout_error">登录等待超时，请重试</string>
+    <string name="sso_logged_out">已退出 ClawKit 登录</string>
+
 </resources>

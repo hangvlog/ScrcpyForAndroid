@@ -668,4 +668,26 @@
     <string name="pref_adb_key_export_adb_keys_format">Copy adb_keys format (for Android auth)</string>
     <string name="pref_adb_key_exported_adb_keys_clipboard">Copied adb_keys public key line to clipboard</string>
 
+    <string name="sso_card_title">ClawKit SSO (Zero-Config)</string>
+    <string name="sso_card_summary">Sign in to auto-sync remote devices and authorize this phone\'s ADB key on K60</string>
+    <string name="sso_signed_in_title">ClawKit signed in: %1$s</string>
+    <string name="sso_browser_login_button">SSO Login</string>
+    <string name="sso_password_toggle_button">Password Login</string>
+    <string name="sso_password_submit_button">Sign in &amp; Sync</string>
+    <string name="sso_server_label">Server URL</string>
+    <string name="sso_username_label">ClawKit username / phone</string>
+    <string name="sso_password_label">Password</string>
+    <string name="sso_sync_now_button">Re-sync Devices</string>
+    <string name="sso_logout_button">Sign Out</string>
+    <string name="sso_starting_hint">Starting ClawKit SSO…</string>
+    <string name="sso_waiting_browser_hint">Complete sign-in in browser, then return here to auto-sync…</string>
+    <string name="sso_logging_in_hint">Signing in…</string>
+    <string name="sso_syncing_hint">Syncing remote profiles &amp; authorizing ADB key on K60…</string>
+    <string name="sso_sync_summary_authorized">Synced %1$d device(s) · ADB key authorized</string>
+    <string name="sso_sync_summary_queued">Synced %1$d device(s) · ADB key queued for phone</string>
+    <string name="sso_sync_success">Synced remote device(s): %1$s</string>
+    <string name="sso_failed">SSO sync failed: %1$s</string>
+    <string name="sso_timeout_error">SSO login timed out, please retry</string>
+    <string name="sso_logged_out">Signed out of ClawKit</string>
+
 </resources>

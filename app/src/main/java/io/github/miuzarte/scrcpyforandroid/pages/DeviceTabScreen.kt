@@ -1,5 +1,7 @@
 package io.github.miuzarte.scrcpyforandroid.pages
 
+import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
@@ -204,6 +206,7 @@ internal fun DeviceTabPage(
     val imeRequestToken by viewModel.imeRequestToken.collectAsState()
     val pendingScrollToPreview by viewModel.pendingScrollToPreview.collectAsState()
     val savedShortcuts by viewModel.savedShortcuts.collectAsState()
+    val clawKitSsoState by viewModel.clawKitSsoState.collectAsState()
     val quickConnectInputTemp by viewModel.quickConnectInput.collectAsState()
     val qrPairingState by viewModel.qrPairingState.collectAsState()
 
@@ -575,6 +578,38 @@ internal fun DeviceTabPage(
 
     @Composable
     fun QuickConnectSection() {
+        ClawKitSsoCard(
+            state = clawKitSsoState,
+            enabled = !adbConnecting && !busy,
+            onBrowserSsoLogin = { serverBase ->
+                viewModel.startClawKitBrowserSso(serverBase) { loginUrl ->
+                    runCatching {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(loginUrl)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    }.onFailure { err ->
+                        AppRuntime.snackbar(
+                            R.string.sso_failed,
+                            err.message ?: err.javaClass.simpleName,
+                        )
+                    }
+                }
+            },
+            onPasswordLogin = { serverBase, username, password ->
+                viewModel.loginClawKitWithPassword(serverBase, username, password)
+            },
+            onSyncNow = {
+                viewModel.syncClawKitRemotePhones()
+            },
+            onCancel = {
+                viewModel.cancelClawKitSso()
+            },
+            onLogout = {
+                viewModel.logoutClawKitSso()
+            },
+        )
+        Spacer(Modifier.height(UiSpacing.PageItem))
         QuickConnectCard(
             input = quickConnectInputTemp,
             onValueChange = { viewModel.setQuickConnectInput(it) },

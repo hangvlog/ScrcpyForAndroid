@@ -1,6 +1,7 @@
 package io.github.miuzarte.scrcpyforandroid.pages
 
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.StringRes
@@ -15,10 +16,17 @@ import io.github.miuzarte.scrcpyforandroid.models.DeviceShortcut
 import io.github.miuzarte.scrcpyforandroid.models.DeviceShortcuts
 import io.github.miuzarte.scrcpyforandroid.models.SshTunnelConfig
 import io.github.miuzarte.scrcpyforandroid.models.SshTunnelImportPayload
+import io.github.miuzarte.scrcpyforandroid.nativecore.ClawKitHttpException
+import io.github.miuzarte.scrcpyforandroid.nativecore.ClawKitSsoClient
+import io.github.miuzarte.scrcpyforandroid.nativecore.ClawKitSsoSession
+import io.github.miuzarte.scrcpyforandroid.nativecore.ClawKitSsoStore
+import io.github.miuzarte.scrcpyforandroid.nativecore.DirectAdbTransport
 import io.github.miuzarte.scrcpyforandroid.nativecore.QrPairingCredentials
 import io.github.miuzarte.scrcpyforandroid.nativecore.SshTunnelCredentialStore
 import io.github.miuzarte.scrcpyforandroid.nativecore.SshTunnelCredentials
 import io.github.miuzarte.scrcpyforandroid.nativecore.SshTunnelSession
+import io.github.miuzarte.scrcpyforandroid.nativecore.SsoAuthTokens
+import io.github.miuzarte.scrcpyforandroid.nativecore.SsoPollResult
 import io.github.miuzarte.scrcpyforandroid.nativecore.UsbAdbSession
 import io.github.miuzarte.scrcpyforandroid.nativecore.UsbDeviceInfo
 import io.github.miuzarte.scrcpyforandroid.scrcpy.Scrcpy
@@ -31,6 +39,7 @@ import io.github.miuzarte.scrcpyforandroid.storage.Storage.appSettings
 import io.github.miuzarte.scrcpyforandroid.storage.Storage.quickDevices
 import io.github.miuzarte.scrcpyforandroid.storage.Storage.scrcpyOptions
 import io.github.miuzarte.scrcpyforandroid.storage.Storage.scrcpyProfiles
+import io.github.miuzarte.scrcpyforandroid.widgets.ClawKitSsoUiState
 import io.github.miuzarte.scrcpyforandroid.widgets.VirtualButtonAction
 import io.github.miuzarte.scrcpyforandroid.widgets.VirtualButtonActions
 import io.github.miuzarte.scrcpyforandroid.widgets.VirtualButtonSurface
@@ -124,6 +133,12 @@ internal class DeviceTabViewModel(
         DeviceShortcuts.unmarshalFrom(_qdBundle.value.quickDevicesList),
     )
     val savedShortcuts: StateFlow<DeviceShortcuts> = _savedShortcuts.asStateFlow()
+
+    private val _clawKitSsoState = MutableStateFlow(
+        ClawKitSsoUiState(session = ClawKitSsoStore.load()),
+    )
+    val clawKitSsoState: StateFlow<ClawKitSsoUiState> = _clawKitSsoState.asStateFlow()
+    private var ssoJob: Job? = null
 
     private val _isAppInForeground = MutableStateFlow(true)
     val isAppInForeground: StateFlow<Boolean> = _isAppInForeground.asStateFlow()
@@ -443,7 +458,13 @@ internal class DeviceTabViewModel(
     }
 
     fun importSshShortcutFromJson(rawJson: String, targetDeviceId: String? = null): DeviceShortcut {
-        val payload = SshTunnelImportPayload.parse(rawJson)
+        return importSshShortcutPayload(SshTunnelImportPayload.parse(rawJson), targetDeviceId)
+    }
+
+    fun importSshShortcutPayload(
+        payload: SshTunnelImportPayload,
+        targetDeviceId: String? = null,
+    ): DeviceShortcut {
         val tunnelCfg = payload.toTunnelConfig()
         val displayName = payload.name.trim().ifBlank {
             "${tunnelCfg.sshUser}@${tunnelCfg.sshHost}"
@@ -496,6 +517,203 @@ internal class DeviceTabViewModel(
             ),
         )
         return saved
+    }
+
+    fun startClawKitBrowserSso(
+        serverBase: String,
+        onOpenUrl: (String) -> Unit,
+    ) {
+        ssoJob?.cancel()
+        val base = ClawKitSsoStore.normalizeServerBase(serverBase)
+        ssoJob = viewModelScope.launch {
+            _clawKitSsoState.update {
+                it.copy(
+                    busy = true,
+                    waitingBrowser = true,
+                    statusText = AppRuntime.stringResource(R.string.sso_starting_hint),
+                )
+            }
+            runCatching {
+                val deviceId = withContext(Dispatchers.IO) { ClawKitSsoStore.getOrCreateDeviceId() }
+                val begin = withContext(Dispatchers.IO) {
+                    ClawKitSsoClient.startBrowserSso(base, deviceId)
+                }
+                _clawKitSsoState.update {
+                    it.copy(statusText = AppRuntime.stringResource(R.string.sso_waiting_browser_hint))
+                }
+                onOpenUrl(begin.loginUrl)
+
+                val deadlineMs = SystemClock.elapsedRealtime() + begin.expiresInSec * 1000L
+                var tokens: SsoAuthTokens? = null
+                while (SystemClock.elapsedRealtime() < deadlineMs && currentCoroutineContext().isActive) {
+                    delay(1500L)
+                    when (val polled = withContext(Dispatchers.IO) {
+                        ClawKitSsoClient.pollBrowserSso(base, begin.state, begin.pollToken)
+                    }) {
+                        is SsoPollResult.Pending -> Unit
+                        is SsoPollResult.Authenticated -> {
+                            tokens = polled.tokens
+                            break
+                        }
+                    }
+                }
+                val authed = tokens ?: error(AppRuntime.stringResource(R.string.sso_timeout_error))
+                completeClawKitBootstrap(base, authed)
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                val msg = err.message ?: err.javaClass.simpleName
+                logEvent("ClawKit SSO failed: $msg", level = Log.WARN, error = err)
+                _clawKitSsoState.update {
+                    it.copy(busy = false, waitingBrowser = false, statusText = "")
+                }
+                AppRuntime.snackbar(R.string.sso_failed, msg)
+            }
+        }
+    }
+
+    fun loginClawKitWithPassword(
+        serverBase: String,
+        username: String,
+        password: String,
+    ) {
+        ssoJob?.cancel()
+        val base = ClawKitSsoStore.normalizeServerBase(serverBase)
+        ssoJob = viewModelScope.launch {
+            _clawKitSsoState.update {
+                it.copy(
+                    busy = true,
+                    waitingBrowser = false,
+                    statusText = AppRuntime.stringResource(R.string.sso_logging_in_hint),
+                )
+            }
+            runCatching {
+                val deviceId = withContext(Dispatchers.IO) { ClawKitSsoStore.getOrCreateDeviceId() }
+                val authed = withContext(Dispatchers.IO) {
+                    ClawKitSsoClient.loginWithPassword(base, deviceId, username, password)
+                }
+                completeClawKitBootstrap(base, authed)
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                val msg = err.message ?: err.javaClass.simpleName
+                logEvent("ClawKit password login failed: $msg", level = Log.WARN, error = err)
+                _clawKitSsoState.update {
+                    it.copy(busy = false, waitingBrowser = false, statusText = "")
+                }
+                AppRuntime.snackbar(R.string.sso_failed, msg)
+            }
+        }
+    }
+
+    fun syncClawKitRemotePhones() {
+        val currentSession = _clawKitSsoState.value.session
+        if (!currentSession.isSignedIn) return
+        ssoJob?.cancel()
+        ssoJob = viewModelScope.launch {
+            _clawKitSsoState.update {
+                it.copy(
+                    busy = true,
+                    waitingBrowser = false,
+                    statusText = AppRuntime.stringResource(R.string.sso_syncing_hint),
+                )
+            }
+            runCatching {
+                val base = currentSession.serverBase
+                val deviceId = withContext(Dispatchers.IO) { ClawKitSsoStore.getOrCreateDeviceId() }
+                val activeTokens = SsoAuthTokens(
+                    accessToken = currentSession.accessToken,
+                    refreshToken = currentSession.refreshToken,
+                    username = currentSession.username,
+                    nickname = currentSession.nickname,
+                )
+                try {
+                    completeClawKitBootstrap(base, activeTokens)
+                } catch (e: ClawKitHttpException) {
+                    if (e.statusCode == 401 && currentSession.refreshToken.isNotBlank()) {
+                        val renewed = withContext(Dispatchers.IO) {
+                            ClawKitSsoClient.refreshAccessToken(base, deviceId, currentSession.refreshToken)
+                        }
+                        completeClawKitBootstrap(base, renewed)
+                    } else {
+                        throw e
+                    }
+                }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                val msg = err.message ?: err.javaClass.simpleName
+                logEvent("ClawKit sync failed: $msg", level = Log.WARN, error = err)
+                _clawKitSsoState.update {
+                    it.copy(busy = false, waitingBrowser = false, statusText = "")
+                }
+                AppRuntime.snackbar(R.string.sso_failed, msg)
+            }
+        }
+    }
+
+    fun cancelClawKitSso() {
+        ssoJob?.cancel()
+        ssoJob = null
+        _clawKitSsoState.update {
+            it.copy(busy = false, waitingBrowser = false, statusText = "")
+        }
+    }
+
+    fun logoutClawKitSso() {
+        ssoJob?.cancel()
+        ssoJob = null
+        ClawKitSsoStore.clearAuthKeepServer()
+        _clawKitSsoState.value = ClawKitSsoUiState(session = ClawKitSsoStore.load())
+        AppRuntime.snackbar(R.string.sso_logged_out)
+    }
+
+    private suspend fun completeClawKitBootstrap(
+        serverBase: String,
+        tokens: SsoAuthTokens,
+    ) {
+        _clawKitSsoState.update {
+            it.copy(
+                busy = true,
+                waitingBrowser = false,
+                statusText = AppRuntime.stringResource(R.string.sso_syncing_hint),
+            )
+        }
+        val adbPubKey = withContext(Dispatchers.IO) {
+            DirectAdbTransport.getAdbPublicKeyLine().orEmpty()
+        }
+        val deviceLabel = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+        val result = withContext(Dispatchers.IO) {
+            ClawKitSsoClient.bootstrapRemotePhones(
+                serverBase = serverBase,
+                accessToken = tokens.accessToken,
+                adbPublicKey = adbPubKey,
+                deviceLabel = deviceLabel,
+            )
+        }
+        val importedNames = result.profiles.map { payload ->
+            importSshShortcutPayload(payload).displayTitle
+        }
+        val adbSyncedCount = result.adbKeySync.count { it.status == "succeeded" }
+        val summary = if (adbSyncedCount > 0) {
+            AppRuntime.stringResource(R.string.sso_sync_summary_authorized, importedNames.size)
+        } else {
+            AppRuntime.stringResource(R.string.sso_sync_summary_queued, importedNames.size)
+        }
+        val savedSession = ClawKitSsoSession(
+            serverBase = serverBase,
+            accessToken = tokens.accessToken,
+            refreshToken = tokens.refreshToken,
+            username = result.username.ifBlank { tokens.username },
+            nickname = result.nickname.ifBlank { tokens.nickname },
+            lastSyncSummary = summary,
+        )
+        withContext(Dispatchers.IO) { ClawKitSsoStore.save(savedSession) }
+        _clawKitSsoState.value = ClawKitSsoUiState(
+            session = savedSession,
+            busy = false,
+            waitingBrowser = false,
+            statusText = "",
+        )
+        logEvent("ClawKit SSO synced ${importedNames.size} device(s): ${importedNames.joinToString()}")
+        AppRuntime.snackbar(R.string.sso_sync_success, importedNames.joinToString(", "))
     }
 
     /**
