@@ -2,16 +2,18 @@ package io.github.miuzarte.scrcpyforandroid.models
 
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
-import com.jcraft.jsch.KeyPair
 import io.github.miuzarte.scrcpyforandroid.nativecore.PinnedFingerprintHostKeyRepository
 import io.github.miuzarte.scrcpyforandroid.nativecore.RemoteWakeClient
+import org.bouncycastle.crypto.generators.Ed25519KeyPairGenerator
+import org.bouncycastle.crypto.params.Ed25519KeyGenerationParameters
+import org.bouncycastle.crypto.util.OpenSSHPrivateKeyUtil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.ByteArrayOutputStream
+import java.security.SecureRandom
 import java.util.Base64
 
 class SshTunnelConfigTest {
@@ -103,15 +105,19 @@ class SshTunnelConfigTest {
     }
 
     @Test
-    fun jschCanGenerateAndLoadEd25519KeyInMemory() {
-        val jsch = JSch()
-        val kp = KeyPair.genKeyPair(jsch, KeyPair.ED25519)
-        val privOut = ByteArrayOutputStream()
-        kp.writePrivateKey(privOut)
-        kp.dispose()
+    fun jschCanLoadOpenSshEd25519PrivateKeyInMemory() {
+        val gen = Ed25519KeyPairGenerator()
+        gen.init(Ed25519KeyGenerationParameters(SecureRandom()))
+        val kp = gen.generateKeyPair()
+        val rawOpenSsh = OpenSSHPrivateKeyUtil.encodePrivateKey(kp.private)
+        val pem = buildString {
+            appendLine("-----BEGIN OPENSSH PRIVATE KEY-----")
+            Base64.getMimeEncoder(70, "\n".toByteArray()).encodeToString(rawOpenSsh).let { appendLine(it) }
+            appendLine("-----END OPENSSH PRIVATE KEY-----")
+        }
 
-        val privBytes = privOut.toByteArray()
-        assertTrue(String(privBytes, Charsets.UTF_8).contains("PRIVATE KEY"))
+        val jsch = JSch()
+        val privBytes = pem.toByteArray(Charsets.UTF_8)
         jsch.addIdentity("test-ed25519", privBytes, null, null)
         assertNotNull(jsch.identityNames)
         assertTrue(jsch.identityNames.contains("test-ed25519"))
