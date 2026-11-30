@@ -62,6 +62,22 @@ internal object DirectAdbTransport {
                 "-----END PUBLIC KEY-----"
     }
 
+    /**
+     * Returns the active RSA public key formatted as a standard Android
+     * `/data/misc/adb/adb_keys` single line (`<base64> <keyName>`), suitable
+     * for pre-authorizing headless/rooted devices without tapping a dialog.
+     */
+    fun getAdbPublicKeyLine(): String? {
+        val (_, pubX509) = keys()
+        val pubKey = KeyFactory.getInstance("RSA")
+            .generatePublic(X509EncodedKeySpec(pubX509)) as? RSAPublicKey
+            ?: return null
+        val adbBytes = encodeAdbPublicKey(pubKey.modulus, pubKey.publicExponent.toInt())
+        val b64 = Base64.encodeToString(adbBytes, Base64.NO_WRAP)
+        val alias = keyName.ifBlank { AppSettings.ADB_KEY_NAME.defaultValue }
+        return "$b64 $alias"
+    }
+
     @Volatile
     var keyName: String = AppSettings.ADB_KEY_NAME.defaultValue
 

@@ -33,7 +33,8 @@ class UsbAdbDeviceWatcher(
         private const val TAG = "UsbAdbDeviceWatcher"
 
         // USB 权限 Action
-        private const val ACTION_USB_PERMISSION = "io.github.miuzarte.scrcpyforandroid.USB_PERMISSION"
+        private const val ACTION_USB_PERMISSION =
+            "${io.github.miuzarte.scrcpyforandroid.BuildConfig.APPLICATION_ID}.USB_PERMISSION"
     }
 
     // USB 管理器
@@ -322,7 +323,8 @@ class UsbPermissionReceiver: BroadcastReceiver() {
 
     companion object {
         private const val TAG = "UsbPermissionReceiver"
-        private const val ACTION_USB_PERMISSION = "io.github.miuzarte.scrcpyforandroid.USB_PERMISSION"
+        private const val ACTION_USB_PERMISSION =
+            "${io.github.miuzarte.scrcpyforandroid.BuildConfig.APPLICATION_ID}.USB_PERMISSION"
     }
 }
 

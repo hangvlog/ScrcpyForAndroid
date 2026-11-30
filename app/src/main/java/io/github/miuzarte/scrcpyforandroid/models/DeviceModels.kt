@@ -15,7 +15,10 @@ enum class DeviceConnectionType {
     LAN,
 
     /** 有线 USB 连接 */
-    USB
+    USB,
+
+    /** 内置 SSH 本地转发隧道连接 */
+    SSH_TUNNEL
 }
 
 class DeviceShortcuts(val devices: List<DeviceShortcut>): List<DeviceShortcut> by devices {
@@ -138,6 +141,8 @@ class DeviceShortcuts(val devices: List<DeviceShortcut>): List<DeviceShortcut> b
         newPort: Int? = null,
         updateNameOnlyWhenEmpty: Boolean = false,
         addresses: List<String>? = null,
+        sshTunnel: SshTunnelConfig? = null,
+        updateSshTunnel: Boolean = false,
     ): DeviceShortcuts {
         val idx = if (id != null) getIndex(id)
         else if (host != null && port != null) getIndex(host, port)
@@ -170,7 +175,8 @@ class DeviceShortcuts(val devices: List<DeviceShortcut>): List<DeviceShortcut> b
                         // 根据连接类型生成正确的地址格式
                         when (parsed.connectionType) {
                             DeviceConnectionType.LAN -> "${parsed.host}:$newPort"
-                            DeviceConnectionType.USB -> parsed.toString()  // USB 地址保持不变
+                            DeviceConnectionType.USB,
+                            DeviceConnectionType.SSH_TUNNEL -> parsed.toString()
                         }
                     } else addr
                 }
@@ -190,6 +196,7 @@ class DeviceShortcuts(val devices: List<DeviceShortcut>): List<DeviceShortcut> b
             startScrcpyOnConnect = startScrcpyOnConnect ?: old.startScrcpyOnConnect,
             openFullscreenOnStart = openFullscreenOnStart ?: old.openFullscreenOnStart,
             scrcpyProfileId = scrcpyProfileId ?: old.scrcpyProfileId,
+            sshTunnel = if (updateSshTunnel) sshTunnel?.normalized() else old.sshTunnel,
         )
 
         if (updated == old) return this
@@ -215,6 +222,8 @@ class DeviceShortcuts(val devices: List<DeviceShortcut>): List<DeviceShortcut> b
         val existingById = getIndex(normalizedShortcut.id)
         val existingIdx = if (existingById >= 0) {
             existingById
+        } else if (normalizedShortcut.isSshTunnelEnabled || normalizedShortcut.host.isBlank()) {
+            -1
         } else {
             getIndex(normalizedShortcut.host, normalizedShortcut.port)
         }
@@ -320,7 +329,21 @@ data class DeviceShortcut(
     val startScrcpyOnConnect: Boolean = false,
     val openFullscreenOnStart: Boolean = false,
     val scrcpyProfileId: String = ScrcpyOptions.GLOBAL_PROFILE_ID,
+    val sshTunnel: SshTunnelConfig? = null,
 ) {
+    val isSshTunnelEnabled: Boolean
+        get() = sshTunnel?.enabled == true
+
+    val displayTitle: String
+        get() = name.ifBlank {
+            sshTunnel?.takeIf { it.enabled }?.sshHost?.ifBlank { "SSH Tunnel" }
+                ?: host
+        }
+
+    val displaySubtitle: String
+        get() = sshTunnel?.takeIf { it.enabled }?.displaySummary()
+            ?: if (host.isNotBlank()) "$host:$port" else ""
+
     val host: String
         get() {
             val first = addresses.firstOrNull() ?: return ""
@@ -333,12 +356,17 @@ data class DeviceShortcut(
             return ConnectionTarget.unmarshalFrom(first)?.port ?: Defaults.ADB_PORT
         }
 
-    fun matchesAddress(target: ConnectionTarget) = addresses.any { addr ->
-        val ct = ConnectionTarget.unmarshalFrom(addr)
-        ct != null && ct.host == target.host && ct.port == target.port
+    fun matchesAddress(target: ConnectionTarget): Boolean {
+        if (target.connectionType == DeviceConnectionType.SSH_TUNNEL) {
+            return target.shortcutId != null && target.shortcutId == id
+        }
+        return addresses.any { addr ->
+            val ct = ConnectionTarget.unmarshalFrom(addr)
+            ct != null && ct.host == target.host && ct.port == target.port
+        }
     }
 
-    fun matchesHost(host: String) = addresses.any { addr ->
+    fun matchesHost(host: String) = !isSshTunnelEnabled && addresses.any { addr ->
         ConnectionTarget.unmarshalFrom(addr)?.host == host
     }
 
@@ -351,13 +379,16 @@ data class DeviceShortcut(
 data class ConnectionTarget(
     val host: String,
     val port: Int = Defaults.ADB_PORT,
-    val deviceId: Int? = null,  // USB 设备 ID, LAN 连接时为 null
+    val deviceId: Int? = null,  // USB 设备 ID, LAN/SSH 连接时为 null
     val connectionType: DeviceConnectionType = DeviceConnectionType.LAN,
+    val shortcutId: String? = null,
+    val displayLabel: String? = null,
 ): Parcelable {
     /**
      * 输出连接目标的字符串表示
      * LAN 格式: host:port 或 [host]:port
      * USB 格式: usb:0x{VID}/0x{PID}#{deviceId}
+     * SSH_TUNNEL 格式: displayLabel 或 ssh://127.0.0.1:localPort
      */
     override fun toString(): String = when (connectionType) {
         DeviceConnectionType.LAN -> {
@@ -370,6 +401,10 @@ data class ConnectionTarget(
             // host 存储 VID:PID 格式, deviceId 单独存储
             val devicePart = if (deviceId != null) "#$deviceId" else ""
             "usb:$host$devicePart"
+        }
+
+        DeviceConnectionType.SSH_TUNNEL -> {
+            displayLabel?.takeIf { it.isNotBlank() } ?: "ssh://$host:$port"
         }
     }
 

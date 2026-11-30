@@ -13,7 +13,12 @@ import io.github.miuzarte.scrcpyforandroid.models.ConnectionTarget
 import io.github.miuzarte.scrcpyforandroid.models.DeviceConnectionType
 import io.github.miuzarte.scrcpyforandroid.models.DeviceShortcut
 import io.github.miuzarte.scrcpyforandroid.models.DeviceShortcuts
+import io.github.miuzarte.scrcpyforandroid.models.SshTunnelConfig
+import io.github.miuzarte.scrcpyforandroid.models.SshTunnelImportPayload
 import io.github.miuzarte.scrcpyforandroid.nativecore.QrPairingCredentials
+import io.github.miuzarte.scrcpyforandroid.nativecore.SshTunnelCredentialStore
+import io.github.miuzarte.scrcpyforandroid.nativecore.SshTunnelCredentials
+import io.github.miuzarte.scrcpyforandroid.nativecore.SshTunnelSession
 import io.github.miuzarte.scrcpyforandroid.nativecore.UsbAdbSession
 import io.github.miuzarte.scrcpyforandroid.nativecore.UsbDeviceInfo
 import io.github.miuzarte.scrcpyforandroid.scrcpy.Scrcpy
@@ -388,6 +393,8 @@ internal class DeviceTabViewModel(
         newPort: Int? = null,
         updateNameOnlyWhenEmpty: Boolean = false,
         addresses: List<String>? = null,
+        sshTunnel: SshTunnelConfig? = null,
+        updateSshTunnel: Boolean = false,
     ) {
         _savedShortcuts.update {
             it.update(
@@ -401,6 +408,8 @@ internal class DeviceTabViewModel(
                 newPort = newPort,
                 updateNameOnlyWhenEmpty = updateNameOnlyWhenEmpty,
                 addresses = addresses,
+                sshTunnel = sshTunnel,
+                updateSshTunnel = updateSshTunnel,
             )
         }
     }
@@ -410,7 +419,83 @@ internal class DeviceTabViewModel(
     }
 
     fun removeShortcut(id: String) {
+        SshTunnelCredentialStore.delete(id)
         _savedShortcuts.update { it.remove(id) }
+    }
+
+    fun createEmptySshShortcut(): DeviceShortcut {
+        val created = DeviceShortcut(
+            name = "SSH Remote",
+            addresses = listOf(""),
+            startScrcpyOnConnect = true,
+            openFullscreenOnStart = true,
+            sshTunnel = SshTunnelConfig(enabled = true),
+        )
+        var savedId = ""
+        _savedShortcuts.update { current ->
+            val updated = current.upsert(created)
+            savedId = updated.devices.lastOrNull()?.id.orEmpty()
+            updated
+        }
+        val persisted = _savedShortcuts.value.get(savedId) ?: created.copy(id = savedId)
+        setEditingDeviceId(persisted.id)
+        return persisted
+    }
+
+    fun importSshShortcutFromJson(rawJson: String, targetDeviceId: String? = null): DeviceShortcut {
+        val payload = SshTunnelImportPayload.parse(rawJson)
+        val tunnelCfg = payload.toTunnelConfig()
+        val displayName = payload.name.trim().ifBlank {
+            "${tunnelCfg.sshUser}@${tunnelCfg.sshHost}"
+        }
+        var resultId = targetDeviceId.orEmpty()
+        _savedShortcuts.update { current ->
+            val existing = when {
+                !targetDeviceId.isNullOrBlank() -> current.get(targetDeviceId)
+                else -> current.devices.firstOrNull { d ->
+                    val t = d.sshTunnel
+                    t != null && t.enabled &&
+                            t.sshHost == tunnelCfg.sshHost &&
+                            t.sshPort == tunnelCfg.sshPort &&
+                            t.sshUser == tunnelCfg.sshUser &&
+                            t.remoteBindHost == tunnelCfg.remoteBindHost &&
+                            t.remoteBindPort == tunnelCfg.remoteBindPort
+                }
+            }
+            if (existing != null) {
+                resultId = existing.id
+                current.update(
+                    id = existing.id,
+                    name = displayName,
+                    startScrcpyOnConnect = payload.startScrcpyOnConnect,
+                    openFullscreenOnStart = payload.openFullscreenOnStart,
+                    sshTunnel = tunnelCfg,
+                    updateSshTunnel = true,
+                )
+            } else {
+                val created = DeviceShortcut(
+                    name = displayName,
+                    addresses = listOf(""),
+                    startScrcpyOnConnect = payload.startScrcpyOnConnect,
+                    openFullscreenOnStart = payload.openFullscreenOnStart,
+                    sshTunnel = tunnelCfg,
+                )
+                val updated = current.upsert(created)
+                resultId = updated.devices.lastOrNull()?.id.orEmpty()
+                updated
+            }
+        }
+        val saved = _savedShortcuts.value.get(resultId)
+            ?: error("Failed to save imported SSH shortcut")
+        SshTunnelCredentialStore.saveAll(
+            saved.id,
+            SshTunnelCredentials(
+                privateKeyPem = payload.privateKey,
+                passphrase = payload.passphrase,
+                wakeToken = payload.wakeToken,
+            ),
+        )
+        return saved
     }
 
     /**
@@ -723,22 +808,42 @@ internal class DeviceTabViewModel(
         scrcpyProfileId: String = ScrcpyOptions.GLOBAL_PROFILE_ID,
         deviceId: Int? = null,
         connectionType: DeviceConnectionType = DeviceConnectionType.LAN,
+        shortcutId: String? = null,
+        displayLabel: String? = null,
     ) {
-        val connected = connectionController.handleAdbConnected(host, port, scrcpyProfileId, deviceId, connectionType)
+        val connected = connectionController.handleAdbConnected(
+            host = host,
+            port = port,
+            scrcpyProfileId = scrcpyProfileId,
+            deviceId = deviceId,
+            connectionType = connectionType,
+            shortcutId = shortcutId,
+            displayLabel = displayLabel,
+        )
         val info = connected.info
         val fullLabel =
             if (info.serial.isNotBlank()) "${info.model} (${info.serial})" else info.model
 
         applyConnectedDeviceCapabilities(info.sdkInt)
 
-        // 端口是临时的: 按 host 定位条目, 否则端口不一致时 (如 mDNS 换了端口) 名字会静默写不进去
-        // USB 的 host 是 VID/PID; 快捷方式地址本身带 usb: 前缀 (解析后 host 即 VID/PID), 同样按 host 命中
-        _savedShortcuts.update {
-            it.updateNameByHost(
-                host = host,
-                name = fullLabel,
-                updateNameOnlyWhenEmpty = true,
-            )
+        if (!shortcutId.isNullOrBlank()) {
+            _savedShortcuts.update {
+                it.update(
+                    id = shortcutId,
+                    name = fullLabel,
+                    updateNameOnlyWhenEmpty = true,
+                )
+            }
+        } else {
+            // 端口是临时的: 按 host 定位条目, 否则端口不一致时 (如 mDNS 换了端口) 名字会静默写不进去
+            // USB 的 host 是 VID/PID; 快捷方式地址本身带 usb: 前缀 (解析后 host 即 VID/PID), 同样按 host 命中
+            _savedShortcuts.update {
+                it.updateNameByHost(
+                    host = host,
+                    name = fullLabel,
+                    updateNameOnlyWhenEmpty = true,
+                )
+            }
         }
 
         logEvent(
@@ -933,6 +1038,10 @@ internal class DeviceTabViewModel(
                 && currentTarget.value?.let { device.matchesAddress(it) } == true
 
         if (!connected) {
+            if (device.isSshTunnelEnabled) {
+                connectSshTunnelDevice(device)
+                return
+            }
             runAdbConnect(
                 label = EventLogMessage.Resource(R.string.vm_connect_adb),
                 onStarted = { _activeDeviceActionId.value = device.id },
@@ -963,11 +1072,90 @@ internal class DeviceTabViewModel(
             onStarted = { _activeDeviceActionId.value = device.id },
             onFinished = { _activeDeviceActionId.value = null },
         ) {
-            sessionReconnectBlacklistHosts += device.host
+            val activeTarget = currentTarget.value ?: ConnectionTarget(device.host, device.port)
+            if (activeTarget.connectionType == DeviceConnectionType.LAN) {
+                sessionReconnectBlacklistHosts += device.host
+            }
             disconnectAdbConnection(
-                ConnectionTarget(device.host, device.port),
-                logMessage = "ADB disconnected: ${device.name}",
+                activeTarget,
+                logMessage = "ADB disconnected: ${device.displayTitle}",
             )
+        }
+    }
+
+    private fun connectSshTunnelDevice(device: DeviceShortcut) {
+        val sshCfg = device.sshTunnel?.normalized() ?: return
+        runAdbConnect(
+            label = EventLogMessage.Resource(R.string.vm_connect_ssh_tunnel),
+            onStarted = { _activeDeviceActionId.value = device.id },
+            onFinished = { _activeDeviceActionId.value = null },
+        ) {
+            if (adbConnected.value && currentTarget.value?.shortcutId != device.id) {
+                disconnectAdbConnection(
+                    clearQuickOnlineForTarget = currentTarget.value,
+                    cause = DisconnectCause.SwitchTarget,
+                )
+            }
+            try {
+                val creds = SshTunnelCredentialStore.get(device.id)
+                val tunnel = withContext(Dispatchers.IO) {
+                    SshTunnelSession.openTunnel(device.id, sshCfg, creds)
+                }
+
+                // Wait for remote host reverse tunnel + adbd to come online when on-demand wake ran.
+                val waitBudgetMs = if (tunnel.wakeTriggered && !tunnel.remoteAlreadyRunning) {
+                    sshCfg.wakeWaitSeconds.coerceIn(5, 60) * 1000L
+                } else {
+                    6_000L
+                }
+                val deadline = SystemClock.elapsedRealtime() + waitBudgetMs
+                var lastErr: Exception? = null
+                var connectedOk = false
+                while (!connectedOk) {
+                    currentCoroutineContext().ensureActive()
+                    try {
+                        connectWithTimeout(tunnel.localHost, tunnel.localPort)
+                        connectedOk = true
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (e: Exception) {
+                        lastErr = e
+                        val remaining = deadline - SystemClock.elapsedRealtime()
+                        if (remaining <= 800L || !SshTunnelSession.isAlive()) {
+                            break
+                        }
+                        delay(1_000L)
+                    }
+                }
+                if (!connectedOk) {
+                    throw lastErr ?: IllegalStateException("ADB handshake over SSH tunnel timed out")
+                }
+
+                handleAdbConnected(
+                    host = tunnel.localHost,
+                    port = tunnel.localPort,
+                    autoStartScrcpy = device.startScrcpyOnConnect,
+                    autoEnterFullScreen = device.startScrcpyOnConnect && device.openFullscreenOnStart,
+                    scrcpyProfileId = device.scrcpyProfileId,
+                    connectionType = DeviceConnectionType.SSH_TUNNEL,
+                    shortcutId = device.id,
+                    displayLabel = tunnel.displayLabel,
+                )
+                connectionController.updateQuickConnected(false)
+            } catch (cancel: CancellationException) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    runCatching { SshTunnelSession.disconnect(triggerStopOverride = false) }
+                }
+                throw cancel
+            } catch (error: Exception) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    runCatching { SshTunnelSession.disconnect(triggerStopOverride = false) }
+                }
+                connectionController.markConnectionFailed(error)
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                logEvent(R.string.vm_ssh_tunnel_failed, detail, level = Log.ERROR, error = error)
+                AppRuntime.snackbar(R.string.vm_ssh_tunnel_failed, detail)
+            }
         }
     }
 
@@ -1380,7 +1568,7 @@ internal class DeviceTabViewModel(
         // 连接已断开, 尝试自动重连
         val target = state.currentTarget
         if (target != null) {
-            // USB 断开不走 TCP 重连: 直接清理状态并释放隧道, 提示重新连接
+            // USB 或已断线的 SSH 隧道不做直接 TCP 重连: 清理状态并释放隧道
             if (target.connectionType == DeviceConnectionType.USB) {
                 Log.w(TAG, "USB连接已断开，直接清理状态")
                 connectionController.disconnectAdbConnection(
@@ -1393,10 +1581,27 @@ internal class DeviceTabViewModel(
                 }
                 throw IllegalStateException("USB连接已断开，请重新连接设备")
             }
+            if (target.connectionType == DeviceConnectionType.SSH_TUNNEL && !SshTunnelSession.isAlive()) {
+                Log.w(TAG, "SSH隧道已断开，清理连接状态")
+                connectionController.disconnectAdbConnection(
+                    clearQuickOnlineForTarget = target,
+                    cause = DisconnectCause.KeepAliveFailed,
+                    statusLine = "SSH tunnel lost",
+                )
+                throw IllegalStateException("SSH隧道已断开，请重新连接设备")
+            }
             Log.w(TAG, "ADB连接已断开，尝试自动重连到 ${target.host}:${target.port}")
             try {
                 connectionController.connectWithTimeout(target.host, target.port, ADB_CONNECT_TIMEOUT_MS)
-                connectionController.handleAdbConnected(target.host, target.port, state.connectedScrcpyProfileId)
+                connectionController.handleAdbConnected(
+                    host = target.host,
+                    port = target.port,
+                    scrcpyProfileId = state.connectedScrcpyProfileId,
+                    deviceId = target.deviceId,
+                    connectionType = target.connectionType,
+                    shortcutId = target.shortcutId,
+                    displayLabel = target.displayLabel,
+                )
                 Log.i(TAG, "ADB自动重连成功")
                 AppRuntime.snackbar(R.string.vm_auto_reconnect_succeeded)
             } catch (e: Exception) {
@@ -1445,22 +1650,24 @@ internal class DeviceTabViewModel(
                                 // 检测到连接已断开
                                 val target = state.currentTarget
                                 if (target != null) {
-                                    // USB 连接不做 TCP 重连, 直接标记断开
-                                    if (target.connectionType == DeviceConnectionType.USB) {
+                                    if (target.connectionType == DeviceConnectionType.USB ||
+                                        (target.connectionType == DeviceConnectionType.SSH_TUNNEL && !SshTunnelSession.isAlive())
+                                    ) {
                                         connectionController.disconnectAdbConnection(
                                             clearQuickOnlineForTarget = target,
                                             cause = DisconnectCause.KeepAliveFailed,
                                             statusLine = "ADB connection lost",
                                         )
-                                        // 释放 USB 隧道资源 (幂等), 阻塞操作切 IO 线程
+                                        // 释放 USB/SSH 隧道资源 (幂等), 阻塞操作切 IO 线程
                                         runCatching {
                                             withContext(Dispatchers.IO) {
                                                 UsbAdbSession.disconnect()
+                                                SshTunnelSession.disconnect()
                                             }
                                         }
-                                        Log.w(TAG, "定时检测：USB连接已断开")
+                                        Log.w(TAG, "定时检测：${target.connectionType} 连接已断开")
                                     } else {
-                                        // LAN 连接尝试自动重连
+                                        // LAN 连接或活跃 SSH 隧道尝试自动重连 ADB
                                         try {
                                             connectionController.connectWithTimeout(
                                                 target.host,
@@ -1468,9 +1675,13 @@ internal class DeviceTabViewModel(
                                                 ADB_CONNECT_TIMEOUT_MS,
                                             )
                                             connectionController.handleAdbConnected(
-                                                target.host,
-                                                target.port,
-                                                state.connectedScrcpyProfileId,
+                                                host = target.host,
+                                                port = target.port,
+                                                scrcpyProfileId = state.connectedScrcpyProfileId,
+                                                deviceId = target.deviceId,
+                                                connectionType = target.connectionType,
+                                                shortcutId = target.shortcutId,
+                                                displayLabel = target.displayLabel,
                                             )
                                             Log.i(TAG, "定时检测：ADB自动重连成功")
                                             // ADB 重连成功后, 智能处理 scrcpy session

@@ -631,4 +631,41 @@
     <string name="language_english">English</string>
     <string name="language_chinese">Chinese</string>
 
+    <string name="vm_connect_ssh_tunnel">Connect via SSH tunnel</string>
+    <string name="vm_ssh_tunnel_failed">SSH tunnel connection failed: %1$s</string>
+    <string name="ssh_tunnel_enable">Connect via built-in SSH tunnel</string>
+    <string name="ssh_tunnel_enable_summary">Forward local loopback port to remote ADB over SSH</string>
+    <string name="ssh_import_clipboard_json">Import SSH config JSON from clipboard</string>
+    <string name="ssh_import_success">SSH tunnel configuration imported</string>
+    <string name="ssh_import_failed">Import failed: %1$s</string>
+    <string name="ssh_device_imported">Imported SSH device: %1$s</string>
+    <string name="ssh_host_label">SSH host</string>
+    <string name="ssh_port_label">Port</string>
+    <string name="ssh_user_label">SSH username</string>
+    <string name="ssh_host_fingerprint_label">Host key fingerprint (SHA256:...)</string>
+    <string name="ssh_remote_host_label">Remote target host</string>
+    <string name="ssh_remote_port_label">Target port</string>
+    <string name="ssh_private_key_status_saved">SSH private key: saved in Keystore</string>
+    <string name="ssh_private_key_status_missing">SSH private key: not set</string>
+    <string name="ssh_key_paste">Paste key</string>
+    <string name="ssh_key_pick_file">Pick key file</string>
+    <string name="ssh_key_clear">Clear</string>
+    <string name="ssh_private_key_invalid">Clipboard does not contain a valid SSH private key</string>
+    <string name="ssh_private_key_saved">SSH private key encrypted and saved</string>
+    <string name="ssh_private_key_cleared">SSH private key cleared</string>
+    <string name="ssh_wake_url_label">On-demand wake URL (optional)</string>
+    <string name="ssh_stop_url_label">Remote stop URL (optional)</string>
+    <string name="ssh_wake_wait_label">Wake wait (s)</string>
+    <string name="ssh_wake_token_paste">Paste wake token</string>
+    <string name="ssh_wake_token_replace">Replace wake token</string>
+    <string name="ssh_wake_token_empty">Clipboard is empty</string>
+    <string name="ssh_wake_token_saved">Wake token encrypted and saved</string>
+    <string name="ssh_auto_stop_on_disconnect">Notify remote stop on disconnect</string>
+    <string name="ssh_quick_card_title">SSH Tunnel Remote Control</string>
+    <string name="ssh_quick_card_summary">Single-app remote ADB over SSH forwarding + optional on-demand wake</string>
+    <string name="ssh_quick_import_button">Import JSON from clipboard</string>
+    <string name="ssh_quick_new_button">New SSH device</string>
+    <string name="pref_adb_key_export_adb_keys_format">Copy adb_keys format (for Android auth)</string>
+    <string name="pref_adb_key_exported_adb_keys_clipboard">Copied adb_keys public key line to clipboard</string>
+
 </resources>

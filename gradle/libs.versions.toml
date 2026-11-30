@@ -21,6 +21,7 @@ runtime = "1.12.1"
 androidxCorePip = "1.0.0-alpha04"
 androidxBiometric = "1.4.0-alpha07"
 androidxSecurityCrypto = "1.1.0"
+jsch = "2.28.8"
 zxing = "3.5.4"
 
 [libraries]
@@ -39,6 +40,8 @@ androidx-compose-material3 = { group = "androidx.compose.material3", name = "mat
 androidx-compose-material3-window-size = { group = "androidx.compose.material3", name = "material3-window-size-class" }
 androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
 bcpkix-jdk18on = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bcpkixJdk18on" }
+bcprov-jdk18on = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bcpkixJdk18on" }
+jsch = { module = "com.github.mwiede:jsch", version.ref = "jsch" }
 boringssl = { module = "io.github.vvb2060.ndk:boringssl", version.ref = "boringssl" }
 conscrypt-android = { module = "org.conscrypt:conscrypt-android", version.ref = "conscryptAndroid" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

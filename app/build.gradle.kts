@@ -56,11 +56,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.github.miuzarte.scrcpyforandroid"
+        applicationId = "io.github.hangvlog.scrcpyforandroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 54
-        versionName = "0.7.3_pre1"
+        versionCode = 55
+        versionName = "0.7.3-ssh.1"
 
         externalNativeBuild {
             cmake {
@@ -166,6 +166,8 @@ dependencies {
     implementation(libs.boringssl)
     implementation(libs.libcxx)
     implementation(libs.bcpkix.jdk18on)
+    implementation(libs.bcprov.jdk18on)
+    implementation(libs.jsch)
     implementation(libs.conscrypt.android)
     implementation(libs.reorderable)
     implementation(libs.kotlinx.serialization.json)

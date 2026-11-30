@@ -1261,6 +1261,24 @@ fun SettingsPage(
                 }
             }
         },
+        onExportAdbKeysFormat = {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        DirectAdbTransport.getAdbPublicKeyLine()
+                            ?: error("ADB public key not available")
+                    }
+                }.onSuccess { line ->
+                    LocalInputService.setClipboardText(context, line)
+                    AppRuntime.snackbar(R.string.pref_adb_key_exported_adb_keys_clipboard)
+                }.onFailure { e ->
+                    AppRuntime.snackbar(
+                        R.string.pref_adb_key_export_failed,
+                        e.message ?: e.javaClass.simpleName,
+                    )
+                }
+            }
+        },
         onExportToFile = {
             if (exportingKey == "private") {
                 exportPrivateKeyPicker.launch("adbkey")
@@ -1328,6 +1346,7 @@ private fun ExportAdbKeyDialog(
     onDismissRequest: () -> Unit,
     onDismissFinished: () -> Unit,
     onExportToClipboard: () -> Unit,
+    onExportAdbKeysFormat: () -> Unit,
     onExportToFile: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -1346,6 +1365,18 @@ private fun ExportAdbKeyDialog(
         Column(
             verticalArrangement = Arrangement.spacedBy(UiSpacing.ContentVertical),
         ) {
+            if (!isPrivateKey) {
+                TextButton(
+                    text = stringResource(R.string.pref_adb_key_export_adb_keys_format),
+                    onClick = {
+                        haptic.contextClick()
+                        onExportAdbKeysFormat()
+                        onDismissRequest()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
             TextButton(
                 text = stringResource(R.string.pref_adb_key_export_to_clipboard),
                 onClick = {

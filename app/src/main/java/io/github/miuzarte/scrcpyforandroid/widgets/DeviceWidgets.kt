@@ -50,6 +50,7 @@ import io.github.miuzarte.scrcpyforandroid.constants.ScrcpyPresets
 import io.github.miuzarte.scrcpyforandroid.constants.UiSpacing
 import io.github.miuzarte.scrcpyforandroid.models.ConnectionTarget
 import io.github.miuzarte.scrcpyforandroid.models.DeviceShortcut
+import io.github.miuzarte.scrcpyforandroid.models.SshTunnelConfig
 import io.github.miuzarte.scrcpyforandroid.scaffolds.ArrowSlider
 import io.github.miuzarte.scrcpyforandroid.scaffolds.SuperTextField
 import io.github.miuzarte.scrcpyforandroid.scrcpy.Scrcpy
@@ -1165,7 +1166,7 @@ internal fun DeviceTile(
 
     fun saveDraftIfChanged() {
         val updated = buildDraftFromAddresses() ?: return
-        if (updated != device && updated.host.isNotBlank()) {
+        if (updated != device && (updated.host.isNotBlank() || updated.isSshTunnelEnabled)) {
             onEditorSave(updated)
         }
     }
@@ -1240,14 +1241,14 @@ internal fun DeviceTile(
                 // device name/address
                 Column {
                     Text(
-                        device.name.ifBlank { device.host },
+                        device.displayTitle,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         color = colorScheme.onSurface,
                     )
                     Text(
-                        connectedAddress ?: "${device.host}:${device.port}",
+                        connectedAddress ?: device.displaySubtitle,
                         fontSize = 13.sp,
                         color = colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
@@ -1299,53 +1300,74 @@ internal fun DeviceTile(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    draftAddresses.forEachIndexed { index, addr ->
-                        SuperTextField(
-                            value = addr,
-                            onValueChange = {
-                                draftAddresses[index] = it
-                                draft = (draft ?: device).copy(addresses = draftAddresses.toList())
-                            },
-                            label = stringResource(R.string.label_ip_port),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            onFocusLost = {
-                                draftAddresses[index] = draftAddresses[index].replace('：', ':')
-                            },
-                            trailingIcon = {
-                                Row(
-                                    modifier = Modifier.padding(end = UiSpacing.Medium),
-                                ) {
-                                    IconButton(
-                                        onClick = {
-                                            haptic.contextClick()
-                                            draftAddresses.add(index + 1, "")
-                                            draft = (draft ?: device).copy(addresses = draftAddresses.toList())
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = MiuixIcons.AddCircle,
-                                            contentDescription = stringResource(R.string.cd_add_address),
-                                        )
-                                    }
-                                    if (draftAddresses.size > 1) {
-                                        IconButton(
-                                            onClick = {
-                                                haptic.contextClick()
-                                                draftAddresses.removeAt(index)
-                                                draft = (draft ?: device).copy(addresses = draftAddresses.toList())
-                                            },
+                    AnimatedVisibility(!currentDraft.isSshTunnelEnabled) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(UiSpacing.ContentVertical),
+                        ) {
+                            draftAddresses.forEachIndexed { index, addr ->
+                                SuperTextField(
+                                    value = addr,
+                                    onValueChange = {
+                                        draftAddresses[index] = it
+                                        draft = (draft ?: device).copy(addresses = draftAddresses.toList())
+                                    },
+                                    label = stringResource(R.string.label_ip_port),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onFocusLost = {
+                                        draftAddresses[index] = draftAddresses[index].replace('：', ':')
+                                    },
+                                    trailingIcon = {
+                                        Row(
+                                            modifier = Modifier.padding(end = UiSpacing.Medium),
                                         ) {
-                                            Icon(
-                                                imageVector = MiuixIcons.Delete,
-                                                contentDescription = stringResource(R.string.cd_delete_address),
-                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    haptic.contextClick()
+                                                    draftAddresses.add(index + 1, "")
+                                                    draft = (draft ?: device).copy(addresses = draftAddresses.toList())
+                                                },
+                                            ) {
+                                                Icon(
+                                                    imageVector = MiuixIcons.AddCircle,
+                                                    contentDescription = stringResource(R.string.cd_add_address),
+                                                )
+                                            }
+                                            if (draftAddresses.size > 1) {
+                                                IconButton(
+                                                    onClick = {
+                                                        haptic.contextClick()
+                                                        draftAddresses.removeAt(index)
+                                                        draft = (draft ?: device).copy(addresses = draftAddresses.toList())
+                                                    },
+                                                ) {
+                                                    Icon(
+                                                        imageVector = MiuixIcons.Delete,
+                                                        contentDescription = stringResource(R.string.cd_delete_address),
+                                                    )
+                                                }
+                                            }
                                         }
-                                    }
-                                }
-                            },
-                        )
+                                    },
+                                )
+                            }
+                        }
                     }
+                    SshTunnelEditorSection(
+                        deviceId = currentDraft.id,
+                        config = currentDraft.sshTunnel ?: SshTunnelConfig(),
+                        onConfigChange = { newTunnel ->
+                            draft = currentDraft.copy(sshTunnel = newTunnel)
+                        },
+                        onApplyImportedMeta = { importedName, autoStart, autoFull ->
+                            val latest = draft ?: currentDraft
+                            draft = latest.copy(
+                                name = importedName.ifBlank { latest.name },
+                                startScrcpyOnConnect = autoStart,
+                                openFullscreenOnStart = autoFull,
+                            )
+                        },
+                    )
                     CheckboxPreference(
                         title = stringResource(R.string.device_config_start_immediately),
                         checkboxLocation = CheckboxLocation.End,

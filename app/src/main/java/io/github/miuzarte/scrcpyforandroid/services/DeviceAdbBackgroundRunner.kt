@@ -85,11 +85,12 @@ internal class DeviceAdbBackgroundRunner: Closeable {
             if (quickCandidates.isNotEmpty()) {
                 for (device in quickCandidates) {
                     if (isConnected() || isAdbConnecting()) break
+                    if (device.isSshTunnelEnabled) continue
                     for (addr in device.addresses) {
                         if (isConnected() || isAdbConnecting()) break
                         val target = ConnectionTarget.unmarshalFrom(addr) ?: continue
-                        // 跳过 USB 地址 (自动重连不支持 USB 设备的 TCP 连接)
-                        if (target.connectionType == DeviceConnectionType.USB) continue
+                        // 跳过 USB / SSH 隧道地址 (自动重连仅针对 LAN TCP 设备)
+                        if (target.connectionType != DeviceConnectionType.LAN) continue
                         if (isBlacklisted(target.host)) continue
                         val targetKey = "${target.host}:${target.port}"
                         if (quickConnectTriedOnce.contains(targetKey)) continue

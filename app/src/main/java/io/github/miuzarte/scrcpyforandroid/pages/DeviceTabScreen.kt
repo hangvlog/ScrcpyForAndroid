@@ -44,6 +44,7 @@ import io.github.miuzarte.scrcpyforandroid.scaffolds.SectionSmallTitle
 import io.github.miuzarte.scrcpyforandroid.scrcpy.ClientOptions
 import io.github.miuzarte.scrcpyforandroid.services.AppRuntime
 import io.github.miuzarte.scrcpyforandroid.services.EventLogger
+import io.github.miuzarte.scrcpyforandroid.services.LocalInputService
 import io.github.miuzarte.scrcpyforandroid.storage.Storage.scrcpyProfiles
 import io.github.miuzarte.scrcpyforandroid.ui.BlurredBar
 import io.github.miuzarte.scrcpyforandroid.ui.LocalEnableBlur
@@ -560,6 +561,8 @@ internal fun DeviceTabPage(
                     openFullscreenOnStart = updated.openFullscreenOnStart,
                     scrcpyProfileId = updated.scrcpyProfileId,
                     addresses = updated.addresses,
+                    sshTunnel = updated.sshTunnel,
+                    updateSshTunnel = true,
                 )
             },
             onEditorDelete = { device ->
@@ -594,6 +597,26 @@ internal fun DeviceTabPage(
             },
             onShowQrPairing = {
                 viewModel.startQrPairing()
+            },
+        )
+        Spacer(Modifier.height(UiSpacing.PageItem))
+        SshTunnelQuickImportCard(
+            enabled = !adbConnecting && !busy,
+            onCreateEmpty = {
+                viewModel.createEmptySshShortcut()
+            },
+            onImportFromClipboard = {
+                val clip = LocalInputService.getClipboardText(context).orEmpty()
+                runCatching {
+                    viewModel.importSshShortcutFromJson(clip)
+                }.onSuccess { imported ->
+                    AppRuntime.snackbar(R.string.ssh_device_imported, imported.displayTitle)
+                }.onFailure { e ->
+                    AppRuntime.snackbar(
+                        R.string.ssh_import_failed,
+                        e.message ?: e.javaClass.simpleName,
+                    )
+                }
             },
         )
     }

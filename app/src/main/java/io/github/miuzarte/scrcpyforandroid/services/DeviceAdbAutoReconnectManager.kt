@@ -23,6 +23,7 @@ internal class DeviceAdbAutoReconnectManager(
         return when (connectionType) {
             DeviceConnectionType.LAN -> true  // 无线连接支持自动重连
             DeviceConnectionType.USB -> false  // USB 连接跳过自动重连
+            DeviceConnectionType.SSH_TUNNEL -> false  // SSH 隧道由连接会话统一管理
         }
     }
 
@@ -38,9 +39,9 @@ internal class DeviceAdbAutoReconnectManager(
         val initialTarget = stateStore.state.value.adbSession.currentTarget
         val connectionType = initialTarget?.connectionType ?: DeviceConnectionType.LAN
 
-        // USB 连接不做 keepalive 重连, 直接返回
-        if (connectionType == DeviceConnectionType.USB) {
-            Log.i(TAG, "runKeepAliveLoop(): USB connection, skipping keepalive loop")
+        // USB / SSH 隧道连接不做 LAN keepalive 重连 (SSH 隧道由 health check 单独处理)
+        if (connectionType == DeviceConnectionType.USB || connectionType == DeviceConnectionType.SSH_TUNNEL) {
+            Log.i(TAG, "runKeepAliveLoop(): $connectionType connection, skipping keepalive loop")
             return
         }
 

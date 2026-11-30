@@ -630,4 +630,41 @@
     <string name="language_english">英语</string>
     <string name="language_chinese">中文</string>
 
+    <string name="vm_connect_ssh_tunnel">通过 SSH 隧道连接</string>
+    <string name="vm_ssh_tunnel_failed">SSH 隧道连接失败：%1$s</string>
+    <string name="ssh_tunnel_enable">通过内置 SSH 隧道连接</string>
+    <string name="ssh_tunnel_enable_summary">内置本地回环端口转发，单 App 直连远端 ADB</string>
+    <string name="ssh_import_clipboard_json">从剪贴板导入 SSH 配置（JSON）</string>
+    <string name="ssh_import_success">已导入 SSH 隧道配置并加密保存凭据</string>
+    <string name="ssh_import_failed">导入失败：%1$s</string>
+    <string name="ssh_device_imported">已导入 SSH 远控设备：%1$s</string>
+    <string name="ssh_host_label">SSH 服务器地址</string>
+    <string name="ssh_port_label">端口</string>
+    <string name="ssh_user_label">SSH 用户名</string>
+    <string name="ssh_host_fingerprint_label">主机公钥指纹（SHA256:...）</string>
+    <string name="ssh_remote_host_label">远端转发地址</string>
+    <string name="ssh_remote_port_label">远端端口</string>
+    <string name="ssh_private_key_status_saved">SSH 私钥：已加密保存</string>
+    <string name="ssh_private_key_status_missing">SSH 私钥：未设置</string>
+    <string name="ssh_key_paste">粘贴私钥</string>
+    <string name="ssh_key_pick_file">选私钥文件</string>
+    <string name="ssh_key_clear">清除</string>
+    <string name="ssh_private_key_invalid">剪贴板内容不是有效的 SSH 私钥</string>
+    <string name="ssh_private_key_saved">SSH 私钥已加密保存</string>
+    <string name="ssh_private_key_cleared">SSH 私钥已清除</string>
+    <string name="ssh_wake_url_label">按需唤醒接口 URL（可选）</string>
+    <string name="ssh_stop_url_label">断开停止接口 URL（可选）</string>
+    <string name="ssh_wake_wait_label">唤醒等待(秒)</string>
+    <string name="ssh_wake_token_paste">粘贴唤醒 Token</string>
+    <string name="ssh_wake_token_replace">更新唤醒 Token</string>
+    <string name="ssh_wake_token_empty">剪贴板为空</string>
+    <string name="ssh_wake_token_saved">唤醒 Token 已加密保存</string>
+    <string name="ssh_auto_stop_on_disconnect">断开连接时立即停止远端隧道</string>
+    <string name="ssh_quick_card_title">SSH 隧道远控</string>
+    <string name="ssh_quick_card_summary">单 App 内置 SSH 端口转发 + 按需唤醒，无需 Termux</string>
+    <string name="ssh_quick_import_button">剪贴板一键导入</string>
+    <string name="ssh_quick_new_button">新建 SSH 设备</string>
+    <string name="pref_adb_key_export_adb_keys_format">复制 adb_keys 格式（免弹窗预授权）</string>
+    <string name="pref_adb_key_exported_adb_keys_clipboard">已复制 adb_keys 格式公钥到剪贴板</string>
+
 </resources>

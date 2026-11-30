@@ -6,6 +6,7 @@ import io.github.miuzarte.scrcpyforandroid.models.ConnectionTarget
 import io.github.miuzarte.scrcpyforandroid.models.DeviceConnectionType
 import io.github.miuzarte.scrcpyforandroid.nativecore.AdbPairingResult
 import io.github.miuzarte.scrcpyforandroid.nativecore.NativeAdbService
+import io.github.miuzarte.scrcpyforandroid.nativecore.SshTunnelSession
 import io.github.miuzarte.scrcpyforandroid.storage.ScrcpyOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -75,6 +76,7 @@ internal class DeviceAdbConnectionCoordinator(
 
     fun cancelPendingConnect() {
         adbService.cancelPendingConnect()
+        SshTunnelSession.abortPendingConnect()
     }
 
     /**
