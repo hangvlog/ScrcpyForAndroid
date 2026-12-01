@@ -24,10 +24,10 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.runtime.*
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -57,6 +57,7 @@ import io.github.miuzarte.scrcpyforandroid.storage.Storage.quickDevices
 import io.github.miuzarte.scrcpyforandroid.ui.*
 import io.github.miuzarte.scrcpyforandroid.ui.component.FloatingBottomBar
 import io.github.miuzarte.scrcpyforandroid.ui.component.FloatingBottomBarItem
+import io.github.miuzarte.scrcpyforandroid.widgets.UuBottomNavBar
 import kotlinx.coroutines.*
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.*
@@ -106,9 +107,8 @@ private enum class MainBottomTabDestination(
     val icon: ImageVector,
 ) {
     Devices(labelResId = R.string.main_tab_devices, icon = Icons.Rounded.Devices),
-    Terminal(labelResId = R.string.main_tab_terminal, icon = Icons.Rounded.Terminal),
-    Files(labelResId = R.string.main_tab_files, icon = Icons.Rounded.Folder),
-    Settings(labelResId = R.string.main_tab_settings, icon = Icons.Rounded.Settings);
+    Assist(labelResId = R.string.main_tab_assist, icon = Icons.Rounded.GridView),
+    Mine(labelResId = R.string.main_tab_mine, icon = Icons.Rounded.PersonOutline);
 }
 
 @Serializable
@@ -184,14 +184,8 @@ fun MainScreen() {
     var devicePreviewGestureLock by remember { mutableStateOf(false) }
 
     // Scroll behaviors
-    val devicesPageScrollBehavior = MiuixScrollBehavior(
-        canScroll = { currentTab == MainBottomTabDestination.Devices },
-    )
-    val terminalPageScrollBehavior = MiuixScrollBehavior(
-        canScroll = { currentTab == MainBottomTabDestination.Terminal },
-    )
     val settingsPageScrollBehavior = MiuixScrollBehavior(
-        canScroll = { currentTab == MainBottomTabDestination.Settings },
+        canScroll = { currentTab == MainBottomTabDestination.Mine },
     )
     val advancedPageScrollBehavior = MiuixScrollBehavior(
         canScroll = {
@@ -405,7 +399,7 @@ fun MainScreen() {
         when {
             rootBackStack.size > 1 -> rootNavigator.pop()
 
-            selectedTabIndex == MainBottomTabDestination.Files.ordinal
+            selectedTabIndex == MainBottomTabDestination.Assist.ordinal
                     && fileTabCanNavigateUp
                     && fileTabNavigateUp?.invoke() == true
                 -> return
@@ -513,164 +507,72 @@ fun MainScreen() {
 
     val navRootContent: NavEntryBuilder.() -> Unit = {
         entry<RootScreen.Home>(swipeDismiss = swipeBackDirection) {
-            val blurBackdrop = rememberBlurBackdrop(enableBlur = asBundle.blur != AppSettings.BlurMode.NONE)
-            // 悬浮底栏是否需要采样背后的内容 (液态玻璃和高斯模糊都要)
-            val floatingBarBlurActive = asBundle.blur != AppSettings.BlurMode.NONE
-            // 液态玻璃
-            val floatingBarGlassActive = floatingBarBlurActive && asBundle.floatingBottomBarBlur
-            // 液态玻璃关闭时悬浮底栏回退到高斯模糊
-            val floatingBarGaussianBlur = floatingBarBlurActive && !asBundle.floatingBottomBarBlur
-            val surfaceColor = colorScheme.surface
-            val glassBackdrop = rememberLayerBackdrop {
-                drawRect(surfaceColor)
-                drawContent()
-            }
+            val sharedDeviceViewModel: DeviceTabViewModel = viewModel(factory = deviceTabViewModelFactory)
+            val tabLabels = tabs.map { stringResource(it.labelResId) }
+            val tabIcons = remember(tabs) { tabs.map { it.icon } }
 
             Scaffold(
                 bottomBar = {
-                    if (!asBundle.floatingBottomBar) {
-                        // 底栏不跟随渐进模糊, 渐进模糊回退到高斯模糊, 没启用模糊则无模糊
-                        BlurredBar(backdrop = blurBackdrop, allowProgressive = false) {
-                            NavigationBar(
-                                color =
-                                    if (blurBackdrop != null) Color.Transparent
-                                    else colorScheme.surface,
-                            ) {
-                                tabs.forEach { tab ->
-                                    NavigationBarItem(
-                                        selected = currentTab == tab,
-                                        onClick = {
-                                            haptic.contextClick()
-                                            navigateToTab(tab)
-                                        },
-                                        icon = tab.icon,
-                                        label = stringResource(tab.labelResId),
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    UuBottomNavBar(
+                        labels = tabLabels,
+                        icons = tabIcons,
+                        selectedIndex = selectedTabIndex,
+                        onSelect = { idx -> navigateToTab(tabs[idx]) },
+                    )
                 },
                 snackbarHost = { SnackbarHost(snackHostState) },
             ) { contentPadding ->
-                val bottomInnerPadding =
-                    if (asBundle.floatingBottomBar)
-                        12.dp + 64.dp + contentPadding.calculateBottomPadding()
-                    else
-                        contentPadding.calculateBottomPadding()
+                val bottomInnerPadding = contentPadding.calculateBottomPadding()
 
                 Box(
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(if (blurBackdrop != null) Modifier.miuixLayerBackdrop(blurBackdrop) else Modifier),
-                    ) {
-                        val pagerGestureLocked =
-                            selectedTabIndex == MainBottomTabDestination.Terminal.ordinal
-                                    && terminalGestureLock
-                                    || selectedTabIndex == MainBottomTabDestination.Devices.ordinal
-                                    && devicePreviewGestureLock
+                    val pagerGestureLocked =
+                        selectedTabIndex == MainBottomTabDestination.Assist.ordinal
+                                && terminalGestureLock
+                                || selectedTabIndex == MainBottomTabDestination.Devices.ordinal
+                                && devicePreviewGestureLock
 
-                        HorizontalPager(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(
-                                    if (asBundle.floatingBottomBar && floatingBarBlurActive) {
-                                        Modifier.miuixLayerBackdrop(glassBackdrop)
-                                    } else {
-                                        Modifier
+                    HorizontalPager(
+                        modifier = Modifier.fillMaxSize(),
+                        state = pagerState,
+                        beyondViewportPageCount = 1,
+                        userScrollEnabled = !pagerGestureLocked,
+                    ) { page ->
+                        val tab = tabs[page]
+                        saveableStateHolder.SaveableStateProvider(tab.name) {
+                            when (tab) {
+                                MainBottomTabDestination.Devices -> DeviceTabScreen(
+                                    viewModel = sharedDeviceViewModel,
+                                    bottomInnerPadding = bottomInnerPadding,
+                                    onOpenReorderDevices = { showReorderDevices = true },
+                                    onOpenAssistTab = { navigateToTab(MainBottomTabDestination.Assist) },
+                                    onPreviewGestureLockChanged = { locked ->
+                                        devicePreviewGestureLock = locked
                                     },
-                                ),
-                            state = pagerState,
-                            beyondViewportPageCount = 1,
-                            userScrollEnabled = !pagerGestureLocked,
-                        ) { page ->
-                            val tab = tabs[page]
-                            saveableStateHolder.SaveableStateProvider(tab.name) {
-                                when (tab) {
-                                    MainBottomTabDestination.Devices -> DeviceTabScreen(
-                                        viewModelFactory = deviceTabViewModelFactory,
-                                        scrollBehavior = devicesPageScrollBehavior,
-                                        bottomInnerPadding = bottomInnerPadding,
-                                        onOpenReorderDevices = { showReorderDevices = true },
-                                        onPreviewGestureLockChanged = { locked ->
-                                            devicePreviewGestureLock = locked
-                                        },
-                                        onOpenFullscreenCompat = {
-                                            rootNavigator.push(RootScreen.FullscreenControl)
-                                        },
-                                    )
+                                    onOpenFullscreenCompat = {
+                                        rootNavigator.push(RootScreen.FullscreenControl)
+                                    },
+                                )
 
-                                    MainBottomTabDestination.Terminal -> TerminalScreen(
-                                        bottomInnerPadding = bottomInnerPadding,
-                                        isActive = selectedTabIndex == MainBottomTabDestination.Terminal.ordinal,
-                                        onTerminalGestureLockChanged = { locked ->
-                                            terminalGestureLock = locked
-                                        },
-                                    )
+                                MainBottomTabDestination.Assist -> AssistTabScreen(
+                                    viewModel = sharedDeviceViewModel,
+                                    bottomInnerPadding = bottomInnerPadding,
+                                    isActive = selectedTabIndex == MainBottomTabDestination.Assist.ordinal,
+                                    onTerminalGestureLockChanged = { locked ->
+                                        terminalGestureLock = locked
+                                    },
+                                    onCanNavigateUpChange = { fileTabCanNavigateUp = it },
+                                    onNavigateUpActionChange = { fileTabNavigateUp = it },
+                                    onSwitchToDevicesTab = { navigateToTab(MainBottomTabDestination.Devices) },
+                                )
 
-                                    MainBottomTabDestination.Files -> FileManagerScreen(
-                                        bottomInnerPadding = bottomInnerPadding,
-                                        onCanNavigateUpChange = { fileTabCanNavigateUp = it },
-                                        onNavigateUpActionChange = { fileTabNavigateUp = it },
-                                    )
-
-                                    MainBottomTabDestination.Settings -> SettingsScreen(
-                                        scrollBehavior = settingsPageScrollBehavior,
-                                        bottomInnerPadding = bottomInnerPadding,
-                                        onOpenReorderDevices = { showReorderDevices = true },
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 悬浮底栏依赖 InteractiveHighlight, 其内部构造 android.graphics.RuntimeShader (API 33+),
-                    // 低版本组合即崩, 故在此拦截, 不依赖设置页的清理
-                    if (
-                        asBundle.floatingBottomBar &&
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                    ) {
-                        FloatingBottomBar(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 12.dp + contentPadding.calculateBottomPadding())
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {},
-                                ),
-                            selectedIndex = { selectedTabIndex },
-                            onSelected = { index ->
-                                navigateToTab(tabs[index])
-                            },
-                            backdrop = glassBackdrop,
-                            tabsCount = tabs.size,
-                            isBlurEnabled = floatingBarGlassActive,
-                            isGaussianBlurEnabled = floatingBarGaussianBlur,
-                        ) {
-                            tabs.forEach { tab ->
-                                FloatingBottomBarItem(
-                                    onClick = { navigateToTab(tab) },
-                                    modifier = Modifier.defaultMinSize(minWidth = 76.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = stringResource(tab.labelResId),
-                                        tint = colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = stringResource(tab.labelResId),
-                                        fontSize = 11.sp,
-                                        lineHeight = 14.sp,
-                                        color = colorScheme.onSurface,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Visible,
-                                    )
-                                }
+                                MainBottomTabDestination.Mine -> SettingsScreen(
+                                    deviceViewModel = sharedDeviceViewModel,
+                                    scrollBehavior = settingsPageScrollBehavior,
+                                    bottomInnerPadding = bottomInnerPadding,
+                                    onOpenReorderDevices = { showReorderDevices = true },
+                                )
                             }
                         }
                     }

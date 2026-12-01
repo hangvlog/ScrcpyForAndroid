@@ -3,195 +3,62 @@ package io.github.miuzarte.scrcpyforandroid.pages
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
-import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
-import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
-import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.miuzarte.scrcpyforandroid.R
 import io.github.miuzarte.scrcpyforandroid.constants.UiSpacing
-import io.github.miuzarte.scrcpyforandroid.models.ConnectionTarget
 import io.github.miuzarte.scrcpyforandroid.models.DeviceConnectionType
 import io.github.miuzarte.scrcpyforandroid.models.DeviceShortcut
 import io.github.miuzarte.scrcpyforandroid.nativecore.UsbAdbDeviceWatcher
 import io.github.miuzarte.scrcpyforandroid.nativecore.UsbDeviceEvent
-import io.github.miuzarte.scrcpyforandroid.nativecore.UsbDeviceInfo
 import io.github.miuzarte.scrcpyforandroid.password.rememberPasswordPickerEntries
-import io.github.miuzarte.scrcpyforandroid.scaffolds.LazyColumn
-import io.github.miuzarte.scrcpyforandroid.scaffolds.SectionSmallTitle
-import io.github.miuzarte.scrcpyforandroid.scrcpy.ClientOptions
 import io.github.miuzarte.scrcpyforandroid.services.AppRuntime
-import io.github.miuzarte.scrcpyforandroid.services.EventLogger
-import io.github.miuzarte.scrcpyforandroid.services.LocalInputService
-import io.github.miuzarte.scrcpyforandroid.storage.Storage.scrcpyProfiles
-import io.github.miuzarte.scrcpyforandroid.ui.BlurredBar
-import io.github.miuzarte.scrcpyforandroid.ui.LocalEnableBlur
 import io.github.miuzarte.scrcpyforandroid.ui.contextClick
-import io.github.miuzarte.scrcpyforandroid.ui.rememberBlurBackdrop
 import io.github.miuzarte.scrcpyforandroid.widgets.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu
-import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
-
-private const val PREVIEW_CARD_ITEM_KEY = "preview_card"
-private const val PREVIEW_CARD_ITEM_INDEX = 3
-private val DEVICE_TWO_PANE_CONFIG_MAX_WIDTH = 640.dp
 
 @Composable
 internal fun DeviceTabScreen(
-    viewModelFactory: ViewModelProvider.Factory,
-    scrollBehavior: ScrollBehavior,
+    viewModel: DeviceTabViewModel,
     bottomInnerPadding: Dp,
     onOpenReorderDevices: () -> Unit,
+    onOpenAssistTab: () -> Unit,
     onPreviewGestureLockChanged: (Boolean) -> Unit = {},
     onOpenFullscreenCompat: () -> Unit = {},
 ) {
-    val viewModel: DeviceTabViewModel = viewModel(factory = viewModelFactory)
-
-    val navigator = LocalRootNavigator.current
+    val palette = rememberUuPalette()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    var useCompactTopAppBar by remember { mutableStateOf(false) }
-    var showTwoPaneSideAction by remember { mutableStateOf(false) }
-    var configPanelOnLeft by remember { mutableStateOf(true) }
-    var twoPaneSideToggleRequest by remember { mutableIntStateOf(0) }
-    val blurBackdrop = rememberBlurBackdrop(LocalEnableBlur.current)
-    val blurActive = blurBackdrop != null
+    val navigator = LocalRootNavigator.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    Scaffold(
-        topBar = {
-            BlurredBar(backdrop = blurBackdrop) {
-                val topAppBarColor =
-                    if (blurActive) Color.Transparent
-                    else colorScheme.surface
-                val topAppBarActions: @Composable RowScope.() -> Unit = {
-                    if (showTwoPaneSideAction) {
-                        IconButton(
-                            onClick = {
-                                haptic.contextClick()
-                                twoPaneSideToggleRequest++
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SwapHoriz,
-                                contentDescription = stringResource(
-                                    if (configPanelOnLeft) R.string.device_cd_config_right
-                                    else R.string.device_cd_config_left,
-                                ),
-                            )
-                        }
-                    }
-                    OverlayIconDropdownMenu(
-                        entry = DropdownEntry(
-                            items = listOf(
-                                DropdownItem(
-                                    text = stringResource(R.string.device_menu_quick_sort),
-                                    onClick = {
-                                        onOpenReorderDevices()
-                                    },
-                                ),
-                                DropdownItem(
-                                    text = stringResource(R.string.device_menu_virtual_button_sort),
-                                    onClick = {
-                                        navigator.push(RootScreen.VirtualButtonOrder)
-                                    },
-                                ),
-                                DropdownItem(
-                                    text = stringResource(R.string.device_menu_clear_logs),
-                                    enabled = EventLogger.hasLogs(),
-                                    onClick = {
-                                        EventLogger.clearLogs()
-                                    },
-                                ),
-                            ),
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = MiuixIcons.More,
-                            contentDescription = stringResource(R.string.cd_more),
-                        )
-                    }
-                }
-                if (useCompactTopAppBar) SmallTopAppBar(
-                    title = stringResource(R.string.device_title),
-                    color = topAppBarColor,
-                    actions = topAppBarActions,
-                )
-                else TopAppBar(
-                    title = stringResource(R.string.device_title),
-                    color = topAppBarColor,
-                    actions = topAppBarActions,
-                    scrollBehavior = scrollBehavior,
-                )
-            }
-        },
-    ) { pagePadding ->
-        Box(
-            modifier =
-                if (blurActive) Modifier.layerBackdrop(blurBackdrop)
-                else Modifier,
-        ) {
-            DeviceTabPage(
-                viewModel = viewModel,
-                contentPadding = pagePadding,
-                scrollBehavior = scrollBehavior,
-                bottomInnerPadding = bottomInnerPadding,
-                twoPaneSideToggleRequest = twoPaneSideToggleRequest,
-                onPreviewGestureLockChanged = onPreviewGestureLockChanged,
-                onOpenFullscreenCompat = onOpenFullscreenCompat,
-                onCompactTopAppBarChanged = { useCompactTopAppBar = it },
-                onTwoPaneSideActionChanged = { visible, onLeft ->
-                    showTwoPaneSideAction = visible
-                    configPanelOnLeft = onLeft
-                },
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
-@Composable
-internal fun DeviceTabPage(
-    viewModel: DeviceTabViewModel,
-    contentPadding: PaddingValues,
-    scrollBehavior: ScrollBehavior,
-    bottomInnerPadding: Dp,
-    twoPaneSideToggleRequest: Int = 0,
-    onPreviewGestureLockChanged: (Boolean) -> Unit = {},
-    onOpenFullscreenCompat: () -> Unit = {},
-    onCompactTopAppBarChanged: (Boolean) -> Unit = {},
-    onTwoPaneSideActionChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
-) {
     val asBundle by viewModel.asBundle.collectAsState()
     val connectionState by viewModel.connectionState.collectAsState()
     val sessionInfo by viewModel.sessionInfo.collectAsState()
@@ -204,40 +71,28 @@ internal fun DeviceTabPage(
     val showRecentTasksSheet by viewModel.showRecentTasksSheet.collectAsState()
     val showAllAppsSheet by viewModel.showAllAppsSheet.collectAsState()
     val imeRequestToken by viewModel.imeRequestToken.collectAsState()
-    val pendingScrollToPreview by viewModel.pendingScrollToPreview.collectAsState()
     val savedShortcuts by viewModel.savedShortcuts.collectAsState()
     val clawKitSsoState by viewModel.clawKitSsoState.collectAsState()
-    val quickConnectInputTemp by viewModel.quickConnectInput.collectAsState()
     val qrPairingState by viewModel.qrPairingState.collectAsState()
 
     val adbConnected by viewModel.adbConnected.collectAsState()
-    val statusLine by viewModel.statusLine.collectAsState()
     val isQuickConnected by viewModel.isQuickConnected.collectAsState()
     val currentTarget by viewModel.currentTarget.collectAsState()
-    val connectedDeviceLabel by viewModel.connectedDeviceLabel.collectAsState()
     val connectedScrcpyProfileId by viewModel.connectedScrcpyProfileId.collectAsState()
     val connectedScrcpyBundle by viewModel.connectedScrcpyBundle.collectAsState()
     val connectedScrcpyProfileName by viewModel.connectedScrcpyProfileName.collectAsState()
-    val scrcpyProfilesState by scrcpyProfiles.state.collectAsState()
     val canShowPreviewControls by viewModel.canShowPreviewControls.collectAsState()
     val virtualButtonLayout by viewModel.virtualButtonLayout.collectAsState()
 
-    val activity = LocalActivity.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
-    val navigator = LocalRootNavigator.current
-    val lifecycleOwner = LocalLifecycleOwner.current
+    var onlineExpanded by rememberSaveable { mutableStateOf(true) }
+    var showSessionTools by rememberSaveable { mutableStateOf(false) }
 
-    // USB 设备监听: 页面级常驻. 若放在 LazyColumn item 内, 滚动出屏会 dispose 并
-    // 反复注册/注销系统广播, 导致插拔事件丢失与状态不一致
     val usbWatcher = remember { UsbAdbDeviceWatcher(context) }
     val usbDevices by usbWatcher.devicesFlow.collectAsState()
     val usbEvents by usbWatcher.eventsFlow.collectAsState()
     LaunchedEffect(Unit) { usbWatcher.startWatching() }
     DisposableEffect(Unit) { onDispose { usbWatcher.stopWatching() } }
 
-    // 设备插拔 Snackbar 提示 (OTG 两段枚举会触发多次广播, 按事件+设备 500ms 去重)
     val lastUsbEventSnackbarKey = remember { mutableStateOf<Pair<String, Long>?>(null) }
     LaunchedEffect(usbEvents) {
         val evt = usbEvents ?: return@LaunchedEffect
@@ -259,15 +114,6 @@ internal fun DeviceTabPage(
     val apps = remember(listingsRefreshVersion) { viewModel.scrcpyListings.apps }
     val recentTasks = remember(listingsRefreshVersion) { viewModel.scrcpyListings.recentTasks }
 
-    var handledTwoPaneSideToggleRequest by rememberSaveable {
-        mutableIntStateOf(twoPaneSideToggleRequest)
-    }
-
-    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
-    val isPreviewCardVisible by remember(listState) {
-        derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { it.key == PREVIEW_CARD_ITEM_KEY } }
-    }
-
     LaunchedEffect(Unit) { viewModel.startKeepAliveLoop() }
     LaunchedEffect(Unit) { viewModel.startAutoReconnectLoop() }
     LaunchedEffect(Unit) { viewModel.startProfileIdSync() }
@@ -275,24 +121,27 @@ internal fun DeviceTabPage(
     LaunchedEffect(Unit) { viewModel.startConnectionHealthCheckLoop() }
 
     fun openFullscreenControl() {
-        if (viewModel.shouldOpenFullscreenCompat())
-            onOpenFullscreenCompat()
-        else
-            viewModel.openStreamActivity(context)
+        if (viewModel.shouldOpenFullscreenCompat()) onOpenFullscreenCompat()
+        else viewModel.openStreamActivity(context)
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            onPreviewGestureLockChanged(false)
-            onCompactTopAppBarChanged(false)
-            onTwoPaneSideActionChanged(false, true)
+    fun launchBrowserUrl(url: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure { err ->
+            AppRuntime.snackbar(R.string.sso_failed, err.message ?: err.javaClass.simpleName)
         }
     }
 
+    DisposableEffect(Unit) {
+        onDispose { onPreviewGestureLockChanged(false) }
+    }
+
     DisposableEffect(lifecycleOwner) {
-        viewModel.setAppInForeground(
-            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
-        )
+        viewModel.setAppInForeground(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> viewModel.setAppInForeground(true)
@@ -308,759 +157,322 @@ internal fun DeviceTabPage(
         viewModel.fullscreenRequests.collect { openFullscreenControl() }
     }
 
-    LaunchedEffect(pendingScrollToPreview, isPreviewCardVisible) {
-        if (!pendingScrollToPreview) return@LaunchedEffect
-        if (isPreviewCardVisible) return@LaunchedEffect
-        listState.animateScrollToItem(PREVIEW_CARD_ITEM_INDEX)
-    }
-
-    // 虚拟按钮的宿主动作: 预览卡上的动作只落在设备页自己的状态上
-    // 列表状态一律现读, 宿主对象会跨组合存活, 捕获快照会让 isEmpty() 停在首次组合的画面
     val virtualButtonHost = remember(scope, context, viewModel) {
-        object: VirtualButtonHost {
+        object : VirtualButtonHost {
             override fun handleShowRecentTasks() {
                 viewModel.showRecentTasks()
-                if (
-                    viewModel.scrcpyListings.recentTasks.isEmpty() &&
-                    !viewModel.listingsRefreshBusy.value
-                ) {
-                    scope.launch(Dispatchers.IO) {
-                        viewModel.refreshApps()
-                    }
-                    scope.launch(Dispatchers.IO) {
-                        viewModel.refreshRecentTasks()
-                    }
+                if (viewModel.scrcpyListings.recentTasks.isEmpty() && !viewModel.listingsRefreshBusy.value) {
+                    scope.launch(Dispatchers.IO) { viewModel.refreshApps() }
+                    scope.launch(Dispatchers.IO) { viewModel.refreshRecentTasks() }
                 }
             }
 
             override fun handleShowAllApps() {
                 viewModel.showAllApps()
-                if (
-                    viewModel.scrcpyListings.apps.isEmpty() &&
-                    !viewModel.listingsRefreshBusy.value
-                ) {
-                    scope.launch(Dispatchers.IO) {
-                        viewModel.refreshApps()
-                    }
+                if (viewModel.scrcpyListings.apps.isEmpty() && !viewModel.listingsRefreshBusy.value) {
+                    scope.launch(Dispatchers.IO) { viewModel.refreshApps() }
                 }
             }
 
-            override fun handleToggleIme() {
-                viewModel.toggleIme()
-            }
-
+            override fun handleToggleIme() = viewModel.toggleIme()
             override fun handlePasteLocalClipboard() {
-                // 与原先一致: 在主线程取剪贴板, 内部自行切到 IO
-                scope.launch {
-                    viewModel.pasteLocalClipboard(context)
-                }
+                scope.launch { viewModel.pasteLocalClipboard(context) }
             }
         }
     }
 
-    fun handleVirtualButtonAction(action: VirtualButtonAction) {
-        VirtualButtonActions.perform(
-            scope = scope,
-            action = action,
-            host = virtualButtonHost,
-            // 留在主线程调用: runBusy 的先查后置是主线程语义, 切 IO 由 VM 内部负责
-            onInjectKeycode = { keycode ->
-                viewModel.injectVirtualKeycode(keycode)
-            },
-        )
-    }
-
-    @Composable
-    fun StatusSection() {
-
-        StatusCard(
-            statusLine = statusLine,
-            adbConnected = adbConnected,
-            streaming = sessionInfo != null,
-            sessionInfo = sessionInfo,
-            busyLabel = null,
-            connectedDeviceLabel = connectedDeviceLabel,
-        )
-    }
-
-    @Composable
-    fun UsbDeviceTile(deviceInfo: UsbDeviceInfo) {
-        val vidPid = String.format(
-            "0x%04X/0x%04X", deviceInfo.device.vendorId, deviceInfo.device.productId,
-        )
-        val connectedToThis = adbConnected &&
-                currentTarget?.connectionType == DeviceConnectionType.USB &&
-                currentTarget?.host == vidPid
-        val actionInProgress = adbConnecting && activeDeviceActionId == vidPid
-
-        // 卡片样式需与 DeviceTile 保持一致 (灰白系底色 + Sink 反馈), 改无线样式时同步此处
-        Card(
-            colors = CardDefaults.defaultColors(
-                color =
-                    if (connectedToThis) colorScheme.surfaceContainer
-                    else colorScheme.surfaceContainer.copy(alpha = 0.6f),
-            ),
-            pressFeedbackType = PressFeedbackType.Sink,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .combinedClickable(
-                        onClick = {
-                            haptic.contextClick()
-                            when {
-                                connectedToThis -> Unit
-                                !deviceInfo.hasPermission -> {
-                                    AppRuntime.snackbar(R.string.usb_permission_request_hint)
-                                    usbWatcher.requestUsbPermission(deviceInfo.device)
-                                }
-
-                                else -> viewModel.connectUsbDevice(deviceInfo)
-                            }
-                        },
-                    )
-                    .padding(UiSpacing.PageItem),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // status dot (与无线卡片同一套逻辑)
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .background(
-                                color =
-                                    if (connectedToThis) Color(0xFF44C74F)
-                                    else colorScheme.outline,
-                                shape = CircleShape,
-                            ),
-                    )
-                    Spacer(modifier = Modifier.width(UiSpacing.PageItem))
-                    Column {
-                        Text(
-                            deviceInfo.getDisplayName(),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = colorScheme.onSurface,
-                        )
-                        Text(
-                            vidPid,
-                            fontSize = 13.sp,
-                            color = colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (actionInProgress) {
-                        CircularProgressIndicator(progress = null)
-                        Spacer(Modifier.width(UiSpacing.Medium))
-                        TextButton(
-                            text = stringResource(R.string.button_cancel),
-                            onClick = {
-                                haptic.contextClick()
-                                viewModel.cancelUsbConnect()
-                            },
-                            colors = ButtonDefaults.textButtonColors(),
-                        )
-                    } else {
-                        TextButton(
-                            text = stringResource(
-                                when {
-                                    connectedToThis -> R.string.button_disconnect
-                                    !deviceInfo.hasPermission -> R.string.button_authorize
-                                    else -> R.string.button_connect
-                                },
-                            ),
-                            onClick = {
-                                haptic.contextClick()
-                                when {
-                                    connectedToThis -> viewModel.disconnectUsbDevice()
-                                    !deviceInfo.hasPermission -> {
-                                        AppRuntime.snackbar(R.string.usb_permission_request_hint)
-                                        usbWatcher.requestUsbPermission(deviceInfo.device)
-                                    }
-
-                                    else -> viewModel.connectUsbDevice(deviceInfo)
-                                }
-                            },
-                            enabled = (!busy && !adbConnecting) || connectedToThis,
-                            colors = ButtonDefaults.textButtonColors(),
-                        )
-                    }
-                }
-            }
+    fun handleDevicePrimaryTap(device: DeviceShortcut) {
+        val connectedToThis = adbConnected && currentTarget?.let { device.matchesAddress(it) } == true
+        when {
+            connectedToThis && sessionInfo != null -> openFullscreenControl()
+            connectedToThis -> viewModel.startScrcpy()
+            !adbConnecting && !busy -> viewModel.onDeviceAction(device)
         }
     }
 
-    @Composable
-    fun UsbDevicesSection() {
-        // watcher 与插拔 Snackbar 响应提升至 DeviceTabPage 页面级, 此处只消费状态
+    val totalOnlineCount = usbDevices.size + savedShortcuts.devices.size
+    val showWelcomeLogin = !clawKitSsoState.session.isSignedIn && totalOnlineCount == 0
 
-        // 容器始终参与组合: 无设备时高度为 0, 让 DeviceListSection 能按可见性补间隔
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(UiSpacing.ContentVertical),
-        ) {
-            usbDevices.forEach { deviceInfo ->
-                UsbDeviceTile(deviceInfo)
-            }
-        }
-    }
-
-    @Composable
-    fun DeviceListSection() {
-        // USB 设备条目置顶, 与无线设备构成同一列表
-        UsbDevicesSection()
-        // 两个列表之间补上 LazyColumn 的 item 间隔 (原来各自是一个 item 时由 itemSpacing 提供);
-        // 无 USB 设备时容器高度为 0, 不再额外占位
-        if (usbDevices.isNotEmpty()) Spacer(Modifier.height(UiSpacing.PageItem))
-        DeviceTileList(
-            devices = savedShortcuts,
-            currentTarget = currentTarget,
-            isConnected = { device ->
-                adbConnected
-                        && currentTarget?.let { device.matchesAddress(it) } == true
-            },
-            actionEnabled = !busy && !adbConnecting,
-            actionInProgress = { device -> adbConnecting && activeDeviceActionId == device.id },
-            editingDeviceId = editingDeviceId,
-            onClick = { device ->
-                if (editingDeviceId != device.id)
-                    AppRuntime.snackbar(R.string.device_hint_long_press_edit)
-            },
-            onLongClick = { device ->
-                val connected = adbConnected
-                        && currentTarget?.let { device.matchesAddress(it) } == true
-                if (connected) {
-                    AppRuntime.snackbar(R.string.device_cannot_modify_connected)
-                } else {
-                    viewModel.setEditingDeviceId(
-                        if (editingDeviceId != device.id) device.id
-                        else null,
-                    )
-                }
-            },
-            onAction = { device ->
-                haptic.contextClick()
-                if (editingDeviceId == device.id) viewModel.setEditingDeviceId(null)
-                viewModel.onDeviceAction(device)
-            },
-            onCancelAction = { device ->
-                viewModel.cancelAdbConnect()
-            },
-            onEditorSave = { device, updated ->
-                viewModel.updateShortcut(
-                    id = device.id,
-                    name = updated.name,
-                    host = updated.host,
-                    port = updated.port,
-                    startScrcpyOnConnect = updated.startScrcpyOnConnect,
-                    openFullscreenOnStart = updated.openFullscreenOnStart,
-                    scrcpyProfileId = updated.scrcpyProfileId,
-                    addresses = updated.addresses,
-                    sshTunnel = updated.sshTunnel,
-                    updateSshTunnel = true,
-                )
-            },
-            onEditorDelete = { device ->
-                viewModel.removeShortcut(device.id)
-                viewModel.setEditingDeviceId(null)
-            },
-            onEditorCancel = { viewModel.setEditingDeviceId(null) },
-        )
-    }
-
-    @Composable
-    fun QuickConnectSection() {
-        ClawKitSsoCard(
-            state = clawKitSsoState,
-            enabled = !adbConnecting && !busy,
-            onBrowserSsoLogin = { serverBase ->
-                viewModel.startClawKitBrowserSso(serverBase) { loginUrl ->
-                    runCatching {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(loginUrl)).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(intent)
-                    }.onFailure { err ->
-                        AppRuntime.snackbar(
-                            R.string.sso_failed,
-                            err.message ?: err.javaClass.simpleName,
-                        )
-                    }
-                }
-            },
-            onPasswordLogin = { serverBase, username, password ->
-                viewModel.loginClawKitWithPassword(serverBase, username, password)
-            },
-            onSyncNow = {
-                viewModel.syncClawKitRemotePhones()
-            },
-            onCancel = {
-                viewModel.cancelClawKitSso()
-            },
-            onLogout = {
-                viewModel.logoutClawKitSso()
-            },
-        )
-        Spacer(Modifier.height(UiSpacing.PageItem))
-        QuickConnectCard(
-            input = quickConnectInputTemp,
-            onValueChange = { viewModel.setQuickConnectInput(it) },
-            onFocusLost = { viewModel.saveQuickConnectInput() },
-            enabled = !adbConnecting,
-            connecting = adbConnecting,
-            onAddDevice = {
-                val target = ConnectionTarget.unmarshalFrom(quickConnectInputTemp)
-                    ?: return@QuickConnectCard
-                viewModel.upsertShortcut(DeviceShortcut(addresses = listOf(target.toString())))
-                AppRuntime.snackbar(R.string.device_added, target.host, target.port)
-            },
-            onConnect = {
-                val target = ConnectionTarget.unmarshalFrom(quickConnectInputTemp)
-                    ?: return@QuickConnectCard
-                viewModel.onQuickConnect(target)
-            },
-            onCancelConnect = {
-                viewModel.cancelAdbConnect()
-            },
-            onShowQrPairing = {
-                viewModel.startQrPairing()
-            },
-        )
-        Spacer(Modifier.height(UiSpacing.PageItem))
-        SshTunnelQuickImportCard(
-            enabled = !adbConnecting && !busy,
-            onCreateEmpty = {
-                viewModel.createEmptySshShortcut()
-            },
-            onImportFromClipboard = {
-                val clip = LocalInputService.getClipboardText(context).orEmpty()
-                runCatching {
-                    viewModel.importSshShortcutFromJson(clip)
-                }.onSuccess { imported ->
-                    AppRuntime.snackbar(R.string.ssh_device_imported, imported.displayTitle)
-                }.onFailure { e ->
-                    AppRuntime.snackbar(
-                        R.string.ssh_import_failed,
-                        e.message ?: e.javaClass.simpleName,
-                    )
-                }
-            },
-        )
-    }
-
-    @Composable
-    fun PairingSection() {
-        SectionSmallTitle(stringResource(R.string.device_section_wireless_pairing))
-        PairingCard(
-            busy = busy,
-            autoDiscoverOnDialogOpen = asBundle.adbPairingAutoDiscoverOnDialogOpen,
-            onDiscoverTarget = { viewModel.onDiscoverPairingTarget() },
-            onPair = viewModel::onPair,
-        )
-    }
-
-
-    @Composable
-    fun ScrcpyConfigSection() {
-        ConfigPanel(
-            busy = busy,
-            activeProfileId = connectedScrcpyProfileId,
-            activeBundle = connectedScrcpyBundle,
-            hideSimpleConfigItems = asBundle.hideSimpleConfigItems,
-            audioForwardingSupported = connectionState.adbSession.audioForwardingSupported,
-            cameraMirroringSupported = connectionState.adbSession.cameraMirroringSupported,
-            adbConnecting = adbConnecting,
-            isQuickConnected = isQuickConnected || (adbConnected && currentTarget?.connectionType == DeviceConnectionType.USB),
-            advancedEndActionText = connectedScrcpyProfileName,
-            allAppsEndActionText = when {
-                listingsRefreshBusy -> "..."
-                apps.isNotEmpty() -> apps.size.toString()
-                else -> stringResource(R.string.text_none)
-            },
-            onOpenAllApps = {
-                viewModel.showAllApps()
-                if (apps.isEmpty() && !listingsRefreshBusy)
-                    scope.launch(Dispatchers.IO) {
-                        viewModel.refreshApps()
-                    }
-            },
-            recentTasksEndActionText = when {
-                listingsRefreshBusy -> "..."
-                recentTasks.isNotEmpty() -> recentTasks.size.toString()
-                else -> stringResource(R.string.text_none)
-            },
-            onOpenRecentTasks = {
-                viewModel.showRecentTasks()
-                if (recentTasks.isEmpty() && !listingsRefreshBusy)
-                    scope.launch(Dispatchers.IO) {
-                        viewModel.refreshRecentTasks()
-                    }
-            },
-            onOpenAdvanced = { navigator.push(RootScreen.Advanced) },
-            onStart = viewModel::startScrcpy,
-            onStop = viewModel::stopScrcpy,
-            sessionInfo = sessionInfo,
-            // USB 连接时底部不显示"断开" (断开入口在设备列表条目上), 对齐无线行为
-            onDisconnect = if (currentTarget?.connectionType == DeviceConnectionType.USB) null
-            else {
-                { viewModel.onDisconnectCurrent(currentTarget) }
-            },
-            showFullscreenAction = false,
-            onOpenFullscreen = ::openFullscreenControl,
-        )
-    }
-
-    @Composable
-    fun PreviewSection(
-        modifier: Modifier = Modifier,
-        directControlEnabled: Boolean = false,
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.background),
     ) {
-        PreviewCard(
-            modifier = modifier,
-            sessionInfo = sessionInfo,
-            previewHeightDp = asBundle.devicePreviewCardHeightDp.coerceAtLeast(120),
-            onOpenFullscreen = ::openFullscreenControl,
-            directControlEnabled = directControlEnabled,
-            onInjectTouch = { action, pointerId, x, y, pressure, actionButton, buttons ->
-                val session = sessionInfo
-                if (session != null) {
-                    withContext(Dispatchers.IO) {
-                        viewModel.injectTouch(
-                            action = action,
-                            pointerId = pointerId,
-                            x = x,
-                            y = y,
-                            screenWidth = session.width,
-                            screenHeight = session.height,
-                            pressure = pressure,
-                            actionButton = actionButton,
-                            buttons = buttons,
-                        )
-                    }
-                }
+        UuDevicesTopBar(
+            title = stringResource(R.string.uu_controllable_devices),
+            pillLabel = if (clawKitSsoState.session.isSignedIn) {
+                stringResource(R.string.uu_sync_devices_pill)
+            } else {
+                stringResource(R.string.uu_all_devices_pill)
             },
-            onBackOrScreenOn = { action ->
-                withContext(Dispatchers.IO) {
-                    viewModel.pressBackOrTurnScreenOn(action)
-                }
-            },
-            imeRequestToken = imeRequestToken,
-            onImeCommitText = { text ->
-                scope.launch {
-                    viewModel.commitImeText(text)
-                }
-            },
-            onImeDeleteSurroundingText = { beforeLength, _ ->
-                submitImeDeleteSurroundingText(
-                    scrcpy = viewModel.scrcpy,
-                    beforeLength = beforeLength,
-                    afterLength = 0,
-                )
-            },
-            onImeKeyEvent = { event ->
-                submitImeKeyEvent(
-                    scrcpy = viewModel.scrcpy,
-                    event = event,
-                    keyInjectMode = sessionInfo?.keyInjectMode
-                        ?: ClientOptions.KeyInjectMode.MIXED,
-                    forwardKeyRepeat = sessionInfo?.forwardKeyRepeat ?: true,
-                )
-            },
-            autoBringIntoView = pendingScrollToPreview && !directControlEnabled && !asBundle.previewCardOnTop,
-            onAutoBringIntoViewConsumed = { viewModel.clearPendingScrollToPreview() },
-            onTouchActiveChanged = {
-                if (directControlEnabled) onPreviewGestureLockChanged(it)
+            pillIcon = if (clawKitSsoState.session.isSignedIn) Icons.Rounded.Sync else Icons.Rounded.Devices,
+            pillBusy = clawKitSsoState.busy,
+            onPillClick = {
+                if (clawKitSsoState.session.isSignedIn) viewModel.syncClawKitRemotePhones()
+                else onOpenAssistTab()
             },
         )
-    }
 
-    @Composable
-    fun ScrcpyConfigSectionForTwoPane() {
-        ConfigPanel(
-            busy = busy,
-            activeProfileId = connectedScrcpyProfileId,
-            activeBundle = connectedScrcpyBundle,
-            hideSimpleConfigItems = asBundle.hideSimpleConfigItems,
-            audioForwardingSupported = connectionState.adbSession.audioForwardingSupported,
-            cameraMirroringSupported = connectionState.adbSession.cameraMirroringSupported,
-            adbConnecting = adbConnecting,
-            isQuickConnected = isQuickConnected || (adbConnected && currentTarget?.connectionType == DeviceConnectionType.USB),
-            advancedEndActionText = connectedScrcpyProfileName,
-            allAppsEndActionText = when {
-                listingsRefreshBusy -> "..."
-                apps.isNotEmpty() -> apps.size.toString()
-                else -> stringResource(R.string.text_none)
-            },
-            onOpenAllApps = {
-                viewModel.showAllApps()
-                if (apps.isEmpty() && !listingsRefreshBusy)
-                    scope.launch(Dispatchers.IO) {
-                        viewModel.refreshApps()
-                    }
-            },
-            recentTasksEndActionText = when {
-                listingsRefreshBusy -> "..."
-                recentTasks.isNotEmpty() -> recentTasks.size.toString()
-                else -> stringResource(R.string.text_none)
-            },
-            onOpenRecentTasks = {
-                viewModel.showRecentTasks()
-                if (recentTasks.isEmpty() && !listingsRefreshBusy)
-                    scope.launch(Dispatchers.IO) {
-                        viewModel.refreshRecentTasks()
-                    }
-            },
-            onOpenAdvanced = { navigator.push(RootScreen.Advanced) },
-            onStart = viewModel::startScrcpy,
-            onStop = viewModel::stopScrcpy,
-            sessionInfo = sessionInfo,
-            // USB 连接时底部不显示"断开" (断开入口在设备列表条目上), 对齐无线行为
-            onDisconnect = if (currentTarget?.connectionType == DeviceConnectionType.USB) null
-            else {
-                { viewModel.onDisconnectCurrent(currentTarget) }
-            },
-            showFullscreenAction = canShowPreviewControls,
-            onOpenFullscreen = ::openFullscreenControl,
-            reverseSideActions = asBundle.deviceTwoPaneConfigOnRight,
-        )
-    }
-
-    @Composable
-    fun VirtualButtonsSection(modifier: Modifier = Modifier) {
-        VirtualButtonCard(
-            busy = busy,
-            outsideActions = virtualButtonLayout.first,
-            moreActions = virtualButtonLayout.second,
-            showText = asBundle.previewVirtualButtonShowText,
-            onAction = ::handleVirtualButtonAction,
-            // 有二级菜单的密码列表由宿主提供, 预览卡只负责在动作菜单里展开它
-            passwordChildren = rememberPasswordPickerEntries(),
-            popupBottomPadding = bottomInnerPadding,
-            modifier = modifier,
-        )
-    }
-
-    @Composable
-    fun LogsSection() {
-        if (!asBundle.hideDeviceLogs && EventLogger.hasLogs()) {
-            val context = LocalContext.current
-            SectionSmallTitle(stringResource(R.string.device_section_logs))
-            Card {
-                TextField(
-                    value = EventLogger.eventLog.joinToString(separator = "\n") {
-                        it.render(context)
-                    },
-                    onValueChange = {},
-                    readOnly = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-
-    @Composable
-    fun ProfilesTabRow() {
-        val profileTabs = remember(scrcpyProfilesState.profiles) {
-            scrcpyProfilesState.profiles.map { it.name }
-        }
-        val profileIds = remember(scrcpyProfilesState.profiles) {
-            scrcpyProfilesState.profiles.map { it.id }
-        }
-        val selectedProfileIndex = remember(connectedScrcpyProfileId, profileIds) {
-            profileIds.indexOf(connectedScrcpyProfileId).coerceAtLeast(0)
-        }
-        val textGlobal = stringResource(R.string.text_global)
-
-        TabRow(
-            tabs = profileTabs,
-            selectedTabIndex = selectedProfileIndex,
-            onTabSelected = { index ->
-                val newProfileId = profileIds.getOrNull(index) ?: return@TabRow
-                if (newProfileId == connectedScrcpyProfileId) return@TabRow
-                haptic.contextClick()
-                // 脱离快捷设备: 直接写入 session 级状态
-                AppRuntime.currentConnectionProfileId.value = newProfileId
-                val device = currentTarget?.let { ct ->
-                    savedShortcuts.firstOrNull { it.matchesAddress(ct) }
-                }
-                if (device != null) {
-                    viewModel.updateShortcut(id = device.id, scrcpyProfileId = newProfileId)
-                }
-                val profileName = profileTabs.getOrElse(index) { textGlobal }
-                AppRuntime.snackbar(R.string.device_switched_profile, device?.name ?: "", profileName)
-            },
-            modifier = Modifier
-                .padding(bottom = UiSpacing.Medium),
-            minWidth = 96.dp,
-            maxWidth = 192.dp,
-            height = 48.dp,
-            itemSpacing = UiSpacing.Medium,
-        )
-    }
-
-
-    val pageContentPadding = contentPadding
-    val pageBottomInnerPadding = bottomInnerPadding
-
-    @Composable
-    fun DeviceListContent(
-        state: LazyListState,
-        includeInlinePreviewControls: Boolean,
-        useTwoPaneConfigPanel: Boolean = false,
-        modifier: Modifier = Modifier,
-        contentPadding: PaddingValues = pageContentPadding,
-        bottomInnerPadding: Dp? = pageBottomInnerPadding,
-    ) {
         LazyColumn(
-            modifier = modifier,
-            contentPadding = contentPadding,
-            scrollBehavior = scrollBehavior,
-            state = state,
-            bottomInnerPadding = bottomInnerPadding,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 4.dp,
+                bottom = bottomInnerPadding + 20.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { StatusSection() }
-            item { DeviceListSection() }
+            if (showWelcomeLogin) {
+                item(key = "welcome_login") {
+                    Spacer(Modifier.height(12.dp))
+                    UuAccountAuthCard(
+                        state = clawKitSsoState,
+                        enabled = !adbConnecting && !busy,
+                        isHero = true,
+                        onBrowserSsoLogin = { base -> viewModel.startClawKitBrowserSso(base, ::launchBrowserUrl) },
+                        onPasswordLogin = viewModel::loginClawKitWithPassword,
+                        onSyncNow = viewModel::syncClawKitRemotePhones,
+                        onCancel = viewModel::cancelClawKitSso,
+                        onLogout = viewModel::logoutClawKitSso,
+                    )
+                }
+            } else {
+                item(key = "online_header") {
+                    UuSectionHeader(
+                        title = stringResource(R.string.uu_online_devices),
+                        count = totalOnlineCount,
+                        expanded = onlineExpanded,
+                        onToggle = { onlineExpanded = !onlineExpanded },
+                    )
+                }
 
-            if (!adbConnected) {
-                item { QuickConnectSection() }
-                item { PairingSection() }
+                if (onlineExpanded) {
+                    usbDevices.forEachIndexed { idx, deviceInfo ->
+                        val vidPid = String.format(
+                            "0x%04X/0x%04X",
+                            deviceInfo.device.vendorId,
+                            deviceInfo.device.productId,
+                        )
+                        val connectedToThis = adbConnected &&
+                                currentTarget?.connectionType == DeviceConnectionType.USB &&
+                                currentTarget?.host == vidPid
+                        val inProgress = adbConnecting && activeDeviceActionId == vidPid
+                        item(key = "usb_$vidPid") {
+                            UuDeviceHorizontalCard(
+                                title = deviceInfo.getDisplayName(),
+                                subtitle = when {
+                                    inProgress -> stringResource(R.string.uu_hint_connecting)
+                                    connectedToThis -> stringResource(R.string.uu_hint_tap_fullscreen)
+                                    !deviceInfo.hasPermission -> stringResource(R.string.button_authorize)
+                                    else -> "USB"
+                                },
+                                online = true,
+                                connected = connectedToThis,
+                                connecting = inProgress,
+                                isUsb = true,
+                                variantIndex = idx,
+                                onClick = {
+                                    when {
+                                        connectedToThis && sessionInfo != null -> openFullscreenControl()
+                                        connectedToThis -> viewModel.startScrcpy()
+                                        !deviceInfo.hasPermission -> {
+                                            AppRuntime.snackbar(R.string.usb_permission_request_hint)
+                                            usbWatcher.requestUsbPermission(deviceInfo.device)
+                                        }
+                                        else -> viewModel.connectUsbDevice(deviceInfo)
+                                    }
+                                },
+                                onLongClick = {},
+                                onCancel = { viewModel.cancelUsbConnect() },
+                                onDisconnect = { viewModel.disconnectUsbDevice() },
+                            )
+                        }
+                    }
+
+                    savedShortcuts.devices.forEachIndexed { idx, device ->
+                        val connectedToThis = adbConnected &&
+                                currentTarget?.let { device.matchesAddress(it) } == true
+                        val inProgress = adbConnecting && activeDeviceActionId == device.id
+                        item(key = "dev_${device.id}") {
+                            if (editingDeviceId == device.id) {
+                                DeviceTile(
+                                    device = device,
+                                    isConnected = connectedToThis,
+                                    actionEnabled = !busy && !adbConnecting,
+                                    actionInProgress = inProgress,
+                                    editing = true,
+                                    connectedAddress = currentTarget?.takeIf { device.matchesAddress(it) }?.toString(),
+                                    onClick = {},
+                                    onLongClick = { viewModel.setEditingDeviceId(null) },
+                                    onAction = { viewModel.onDeviceAction(device) },
+                                    onCancelAction = { viewModel.cancelAdbConnect() },
+                                    onEditorSave = { updated ->
+                                        viewModel.updateShortcut(
+                                            id = device.id,
+                                            name = updated.name,
+                                            host = updated.host,
+                                            port = updated.port,
+                                            startScrcpyOnConnect = updated.startScrcpyOnConnect,
+                                            openFullscreenOnStart = updated.openFullscreenOnStart,
+                                            scrcpyProfileId = updated.scrcpyProfileId,
+                                            addresses = updated.addresses,
+                                            sshTunnel = updated.sshTunnel,
+                                            updateSshTunnel = true,
+                                        )
+                                    },
+                                    onEditorDelete = {
+                                        viewModel.removeShortcut(device.id)
+                                        viewModel.setEditingDeviceId(null)
+                                    },
+                                    onEditorCancel = { viewModel.setEditingDeviceId(null) },
+                                )
+                            } else {
+                                UuDeviceHorizontalCard(
+                                    title = device.displayTitle,
+                                    subtitle = when {
+                                        inProgress -> stringResource(R.string.uu_hint_waking)
+                                        connectedToThis -> stringResource(R.string.uu_hint_tap_fullscreen)
+                                        else -> ""
+                                    },
+                                    online = true,
+                                    connected = connectedToThis,
+                                    connecting = inProgress,
+                                    isUsb = false,
+                                    variantIndex = idx + usbDevices.size,
+                                    onClick = { handleDevicePrimaryTap(device) },
+                                    onLongClick = {
+                                        if (connectedToThis) {
+                                            AppRuntime.snackbar(R.string.device_cannot_modify_connected)
+                                        } else {
+                                            viewModel.setEditingDeviceId(device.id)
+                                        }
+                                    },
+                                    onCancel = { viewModel.cancelAdbConnect() },
+                                    onDisconnect = { viewModel.onDeviceAction(device) },
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (adbConnected) {
-                if (includeInlinePreviewControls && canShowPreviewControls && asBundle.previewCardOnTop) {
-                    item(key = PREVIEW_CARD_ITEM_KEY) {
-                        SectionSmallTitle(stringResource(R.string.device_section_scrcpy))
-                        PreviewSection()
-                    }
-                    item { VirtualButtonsSection() }
-                    item {
-                        if (sessionInfo == null) ProfilesTabRow()
-                        if (useTwoPaneConfigPanel) ScrcpyConfigSectionForTwoPane()
-                        else ScrcpyConfigSection()
-                    }
-                } else {
-                    item {
-                        SectionSmallTitle(stringResource(R.string.device_section_scrcpy))
-                        if (sessionInfo == null) ProfilesTabRow()
-                        if (useTwoPaneConfigPanel) ScrcpyConfigSectionForTwoPane()
-                        else ScrcpyConfigSection()
-                    }
-                    if (includeInlinePreviewControls && canShowPreviewControls) {
-                        item(key = PREVIEW_CARD_ITEM_KEY) { PreviewSection() }
-                        item { VirtualButtonsSection() }
-                    }
-                }
-            }
-
-            item { LogsSection() }
-        }
-    }
-
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val windowSizeClass = activity?.let { calculateWindowSizeClass(it) }
-        val useTwoPane = maxWidth > maxHeight
-                || when (windowSizeClass?.widthSizeClass) {
-            WindowWidthSizeClass.Compact -> false
-            WindowWidthSizeClass.Medium -> false
-            WindowWidthSizeClass.Expanded -> true
-            else -> false
-        }
-        val availableMaxWidth = maxWidth
-        val compactTopAppBar = useTwoPane && canShowPreviewControls
-        val showTwoPaneSideAction = useTwoPane && canShowPreviewControls
-        val configOnLeft = !asBundle.deviceTwoPaneConfigOnRight
-
-        LaunchedEffect(compactTopAppBar) {
-            onCompactTopAppBarChanged(compactTopAppBar)
-        }
-        LaunchedEffect(showTwoPaneSideAction, configOnLeft) {
-            onTwoPaneSideActionChanged(
-                showTwoPaneSideAction,
-                configOnLeft,
-            )
-        }
-        LaunchedEffect(twoPaneSideToggleRequest, showTwoPaneSideAction) {
-            if (twoPaneSideToggleRequest == handledTwoPaneSideToggleRequest) return@LaunchedEffect
-            handledTwoPaneSideToggleRequest = twoPaneSideToggleRequest
-            if (!showTwoPaneSideAction) return@LaunchedEffect
-            viewModel.updateAsBundle { it.copy(deviceTwoPaneConfigOnRight = !it.deviceTwoPaneConfigOnRight) }
-        }
-
-        if (!useTwoPane || !canShowPreviewControls) {
-            DeviceListContent(state = listState, includeInlinePreviewControls = true)
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(contentPadding)
-                    .padding(
-                        horizontal = UiSpacing.PageHorizontal,
-                        vertical = UiSpacing.PageVertical,
-                    ),
-                horizontalArrangement = Arrangement.spacedBy(UiSpacing.PageItem),
-            ) {
-                val currentSession = sessionInfo!!
-                val twoPaneContentWidth =
-                    (availableMaxWidth - UiSpacing.PageHorizontal * 2 - UiSpacing.PageItem)
-                        .coerceAtLeast(0.dp)
-                val desiredPreviewWidth =
-                    (asBundle.devicePreviewCardHeightDp.coerceAtLeast(120)
-                        .toFloat() * currentSession.width / currentSession.height).dp
-                val previewWidth = desiredPreviewWidth
-                    .coerceAtMost(twoPaneContentWidth * 2f / 3f)
-                val configColumnWidth =
-                    (twoPaneContentWidth - previewWidth)
-                        .coerceIn(0.dp, DEVICE_TWO_PANE_CONFIG_MAX_WIDTH)
-                val previewPaneWidth = (twoPaneContentWidth - configColumnWidth).coerceAtLeast(0.dp)
-
-                @Composable
-                fun ConfigColumn() {
-                    DeviceListContent(
-                        modifier = Modifier.width(configColumnWidth),
-                        state = listState,
-                        includeInlinePreviewControls = false,
-                        useTwoPaneConfigPanel = true,
-                        contentPadding = PaddingValues(0.dp),
-                        bottomInnerPadding = bottomInnerPadding,
-                    )
-                }
-
-                @Composable
-                fun PreviewColumn() {
-                    Box(
+                item(key = "active_bar") {
+                    val shape = RoundedCornerShape(14.dp)
+                    Row(
                         modifier = Modifier
-                            .width(previewPaneWidth)
-                            .fillMaxHeight()
-                            .padding(bottom = bottomInnerPadding),
-                        contentAlignment = Alignment.TopCenter,
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(palette.card)
+                            .border(BorderStroke(0.5.dp, palette.cardBorder), shape)
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(
-                            modifier = Modifier.width(previewWidth),
-                            verticalArrangement = Arrangement.spacedBy(UiSpacing.PageItem),
+                        Box(
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.accentBlue)
+                                .clickable {
+                                    haptic.contextClick()
+                                    if (sessionInfo != null) openFullscreenControl()
+                                    else viewModel.startScrcpy()
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            PreviewSection(
-                                modifier = Modifier.width(previewWidth),
-                                directControlEnabled = true,
+                            Text(
+                                text = stringResource(R.string.uu_enter_fullscreen),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White,
                             )
-                            VirtualButtonsSection(modifier = Modifier.width(previewWidth))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.pillBg)
+                                .clickable {
+                                    haptic.contextClick()
+                                    showSessionTools = !showSessionTools
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.uu_stream_options),
+                                fontSize = 14.sp,
+                                color = palette.primaryText,
+                            )
                         }
                     }
                 }
 
-                if (configOnLeft) {
-                    ConfigColumn()
-                    PreviewColumn()
-                } else {
-                    PreviewColumn()
-                    ConfigColumn()
+                if (showSessionTools) {
+                    item(key = "session_tools") {
+                        Column(verticalArrangement = Arrangement.spacedBy(UiSpacing.PageItem)) {
+                            if (canShowPreviewControls) {
+                                PreviewCard(
+                                    sessionInfo = sessionInfo,
+                                    previewHeightDp = asBundle.devicePreviewCardHeightDp,
+                                    directControlEnabled = asBundle.previewDirectControl,
+                                    touchEventHandler = viewModel.scrcpyTouchEventHandler,
+                                    imeRequestToken = imeRequestToken,
+                                    onImeCommitText = viewModel::commitImeText,
+                                    onImeDeleteSurroundingText = viewModel::deleteImeSurroundingText,
+                                    onImeKeyEvent = viewModel::sendImeKeyEvent,
+                                    onOpenFullscreen = ::openFullscreenControl,
+                                    onTouchActiveChanged = onPreviewGestureLockChanged,
+                                )
+                                VirtualButtonCard(
+                                    busy = busy,
+                                    outsideActions = virtualButtonLayout.first,
+                                    moreActions = virtualButtonLayout.second,
+                                    showText = asBundle.previewVirtualButtonShowText,
+                                    onAction = { action ->
+                                        VirtualButtonActions.perform(
+                                            scope = scope,
+                                            action = action,
+                                            host = virtualButtonHost,
+                                            onInjectKeycode = viewModel::injectVirtualKeycode,
+                                        )
+                                    },
+                                    passwordChildren = rememberPasswordPickerEntries(),
+                                    popupBottomPadding = bottomInnerPadding,
+                                )
+                            }
+                            ConfigPanel(
+                                busy = busy,
+                                activeProfileId = connectedScrcpyProfileId,
+                                activeBundle = connectedScrcpyBundle,
+                                hideSimpleConfigItems = asBundle.hideSimpleConfigItems,
+                                audioForwardingSupported = connectionState.adbSession.audioForwardingSupported,
+                                cameraMirroringSupported = connectionState.adbSession.cameraMirroringSupported,
+                                adbConnecting = adbConnecting,
+                                isQuickConnected = isQuickConnected || (adbConnected && currentTarget?.connectionType == DeviceConnectionType.USB),
+                                advancedEndActionText = connectedScrcpyProfileName,
+                                allAppsEndActionText = if (listingsRefreshBusy) "..." else if (apps.isNotEmpty()) apps.size.toString() else stringResource(R.string.text_none),
+                                onOpenAllApps = {
+                                    viewModel.showAllApps()
+                                    if (apps.isEmpty() && !listingsRefreshBusy) scope.launch(Dispatchers.IO) { viewModel.refreshApps() }
+                                },
+                                recentTasksEndActionText = if (listingsRefreshBusy) "..." else if (recentTasks.isNotEmpty()) recentTasks.size.toString() else stringResource(R.string.text_none),
+                                onOpenRecentTasks = {
+                                    viewModel.showRecentTasks()
+                                    if (recentTasks.isEmpty() && !listingsRefreshBusy) scope.launch(Dispatchers.IO) { viewModel.refreshRecentTasks() }
+                                },
+                                onOpenAdvanced = { navigator.push(RootScreen.Advanced) },
+                                onStart = viewModel::startScrcpy,
+                                onStop = viewModel::stopScrcpy,
+                                sessionInfo = sessionInfo,
+                                onDisconnect = if (currentTarget?.connectionType == DeviceConnectionType.USB) null
+                                else ({ viewModel.onDisconnectCurrent(currentTarget) }),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1088,11 +500,7 @@ internal fun DeviceTabPage(
         },
         refreshBusy = listingsRefreshBusy,
         onDismissRequest = { viewModel.hideRecentTasks() },
-        onRefresh = {
-            scope.launch(Dispatchers.IO) {
-                viewModel.refreshRecentTasks()
-            }
-        },
+        onRefresh = { scope.launch(Dispatchers.IO) { viewModel.refreshRecentTasks() } },
     )
 
     AppListBottomSheet(

@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Scrcpy for Android</string>
+    <string name="app_name">ClawKit 远控</string>
 
     <!-- Main Tab Labels -->
-    <string name="main_tab_devices">设备</string>
+    <string name="main_tab_devices">我的设备</string>
+    <string name="main_tab_assist">远程协助</string>
+    <string name="main_tab_mine">我的</string>
     <string name="main_tab_terminal">终端</string>
     <string name="main_tab_files">文件</string>
     <string name="main_tab_settings">设置</string>
@@ -688,5 +690,23 @@
     <string name="sso_failed">登录同步失败：%1$s</string>
     <string name="sso_timeout_error">登录等待超时，请重试</string>
     <string name="sso_logged_out">已退出 ClawKit 登录</string>
+
+    <string name="uu_controllable_devices">可控设备</string>
+    <string name="uu_all_devices_pill">全部设备</string>
+    <string name="uu_sync_devices_pill">同步设备</string>
+    <string name="uu_online_devices">在线设备</string>
+    <string name="uu_offline_devices">离线设备</string>
+    <string name="uu_status_online">在线</string>
+    <string name="uu_status_offline">离线</string>
+    <string name="uu_status_connecting">连接中</string>
+    <string name="uu_status_controlling">控屏中</string>
+    <string name="uu_hint_waking">正在唤醒远端隧道…</string>
+    <string name="uu_hint_connecting">正在连接…</string>
+    <string name="uu_hint_tap_fullscreen">点按进入全屏控屏</string>
+    <string name="uu_login_title">登录 ClawKit 远控</string>
+    <string name="uu_login_subtitle">登录后自动同步可控设备，免配置一键直连</string>
+    <string name="uu_enter_fullscreen">进入全屏控屏</string>
+    <string name="uu_stream_options">画质与工具</string>
+    <string name="assist_sub_manual">手动连接</string>
 
 </resources>

@@ -46,6 +46,7 @@ import io.github.miuzarte.scrcpyforandroid.storage.Settings
 import io.github.miuzarte.scrcpyforandroid.storage.Storage.adbClientData
 import io.github.miuzarte.scrcpyforandroid.storage.Storage.appSettings
 import io.github.miuzarte.scrcpyforandroid.ui.*
+import io.github.miuzarte.scrcpyforandroid.widgets.UuAccountAuthCard
 import kotlinx.coroutines.*
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -94,7 +95,8 @@ fun queryAdbKeyDisplayName(context: Context, uri: Uri): String? =
         }
 
 @Composable
-fun SettingsScreen(
+internal fun SettingsScreen(
+    deviceViewModel: DeviceTabViewModel,
     scrollBehavior: ScrollBehavior,
     bottomInnerPadding: Dp,
     onOpenReorderDevices: () -> Unit,
@@ -106,7 +108,7 @@ fun SettingsScreen(
         topBar = {
             BlurredBar(backdrop = blurBackdrop) {
                 TopAppBar(
-                    title = stringResource(R.string.settings_title),
+                    title = stringResource(R.string.main_tab_mine),
                     color =
                         if (blurActive) Color.Transparent
                         else colorScheme.surface,
@@ -121,6 +123,7 @@ fun SettingsScreen(
                 else Modifier,
         ) {
             SettingsPage(
+                deviceViewModel = deviceViewModel,
                 contentPadding = pagePadding,
                 scrollBehavior = scrollBehavior,
                 bottomInnerPadding = bottomInnerPadding,
@@ -131,7 +134,8 @@ fun SettingsScreen(
 }
 
 @Composable
-fun SettingsPage(
+internal fun SettingsPage(
+    deviceViewModel: DeviceTabViewModel,
     contentPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
     bottomInnerPadding: Dp,
@@ -323,13 +327,40 @@ fun SettingsPage(
     // 语言选择不走 bundle: AppLocale 是唯一来源
     var selectedLanguageTag by rememberSaveable { mutableStateOf(AppLocale.currentTag(context)) }
 
-    // 设置
+    val clawKitSsoState by deviceViewModel.clawKitSsoState.collectAsState()
+    val adbConnecting by deviceViewModel.adbConnecting.collectAsState()
+    val vmBusy by deviceViewModel.busy.collectAsState()
+
+    // 我的 / 设置
     LazyColumn(
         contentPadding = contentPadding,
         scrollBehavior = scrollBehavior,
         state = listState,
         bottomInnerPadding = bottomInnerPadding,
     ) {
+        item {
+            UuAccountAuthCard(
+                state = clawKitSsoState,
+                enabled = !adbConnecting && !vmBusy,
+                isHero = false,
+                onBrowserSsoLogin = { base ->
+                    deviceViewModel.startClawKitBrowserSso(base) { url ->
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW, url.toUri()).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }.onFailure { err ->
+                            AppRuntime.snackbar(R.string.sso_failed, err.message ?: err.javaClass.simpleName)
+                        }
+                    }
+                },
+                onPasswordLogin = deviceViewModel::loginClawKitWithPassword,
+                onSyncNow = deviceViewModel::syncClawKitRemotePhones,
+                onCancel = deviceViewModel::cancelClawKitSso,
+                onLogout = deviceViewModel::logoutClawKitSso,
+            )
+        }
         item {
             SectionSmallTitle(stringResource(R.string.section_theme))
             Card {

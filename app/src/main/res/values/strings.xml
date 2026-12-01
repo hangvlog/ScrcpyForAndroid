@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Scrcpy for Android</string>
+    <string name="app_name">ClawKit Remote</string>
 
     <!-- Main Tab Labels -->
-    <string name="main_tab_devices">Devices</string>
+    <string name="main_tab_devices">My Devices</string>
+    <string name="main_tab_assist">Assist</string>
+    <string name="main_tab_mine">Me</string>
     <string name="main_tab_terminal">Terminal</string>
     <string name="main_tab_files">Files</string>
     <string name="main_tab_settings">Settings</string>
@@ -689,5 +691,23 @@
     <string name="sso_failed">SSO sync failed: %1$s</string>
     <string name="sso_timeout_error">SSO login timed out, please retry</string>
     <string name="sso_logged_out">Signed out of ClawKit</string>
+
+    <string name="uu_controllable_devices">Devices</string>
+    <string name="uu_all_devices_pill">All Devices</string>
+    <string name="uu_sync_devices_pill">Sync</string>
+    <string name="uu_online_devices">Online</string>
+    <string name="uu_offline_devices">Offline</string>
+    <string name="uu_status_online">Online</string>
+    <string name="uu_status_offline">Offline</string>
+    <string name="uu_status_connecting">Connecting</string>
+    <string name="uu_status_controlling">Active</string>
+    <string name="uu_hint_waking">Waking remote tunnel…</string>
+    <string name="uu_hint_connecting">Connecting…</string>
+    <string name="uu_hint_tap_fullscreen">Tap for fullscreen</string>
+    <string name="uu_login_title">Sign in to ClawKit Remote</string>
+    <string name="uu_login_subtitle">Sync your remote devices automatically with zero setup</string>
+    <string name="uu_enter_fullscreen">Enter Fullscreen</string>
+    <string name="uu_stream_options">Options</string>
+    <string name="assist_sub_manual">Manual</string>
 
 </resources>
