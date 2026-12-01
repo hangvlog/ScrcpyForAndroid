@@ -47,6 +47,7 @@ import io.github.miuzarte.scrcpyforandroid.storage.Storage.adbClientData
 import io.github.miuzarte.scrcpyforandroid.storage.Storage.appSettings
 import io.github.miuzarte.scrcpyforandroid.ui.*
 import io.github.miuzarte.scrcpyforandroid.widgets.UuAccountAuthCard
+import io.github.miuzarte.scrcpyforandroid.widgets.UuUpdateCard
 import kotlinx.coroutines.*
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -360,6 +361,8 @@ internal fun SettingsPage(
                 onCancel = deviceViewModel::cancelClawKitSso,
                 onLogout = deviceViewModel::logoutClawKitSso,
             )
+            Spacer(Modifier.height(UiSpacing.ContentVertical))
+            UuUpdateCard(hideWhenUpToDate = false)
         }
         item {
             SectionSmallTitle(stringResource(R.string.section_theme))

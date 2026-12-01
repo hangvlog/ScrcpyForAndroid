@@ -385,11 +385,8 @@ fun MainScreen() {
         }
     }
 
-    LaunchedEffect(asBundle.lastUpdateCheckAt) {
-        val now = System.currentTimeMillis()
-        if (now - asBundle.lastUpdateCheckAt < AppUpdateChecker.CHECK_INTERVAL_MS) return@LaunchedEffect
+    LaunchedEffect(Unit) {
         taskScope.launch {
-            appSettings.updateBundle { it.copy(lastUpdateCheckAt = now) }
             AppUpdateChecker.ensureChecked(BuildConfig.VERSION_NAME)
         }
     }

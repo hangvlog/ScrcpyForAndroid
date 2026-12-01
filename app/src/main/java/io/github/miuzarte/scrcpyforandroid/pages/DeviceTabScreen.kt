@@ -225,6 +225,9 @@ internal fun DeviceTabScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item(key = "update_banner") {
+                UuUpdateCard(hideWhenUpToDate = true)
+            }
             if (showWelcomeLogin) {
                 item(key = "welcome_login") {
                     Spacer(Modifier.height(12.dp))

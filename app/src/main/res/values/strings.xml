@@ -710,4 +710,22 @@
     <string name="uu_stream_options">Options</string>
     <string name="assist_sub_manual">Manual</string>
 
+    <string name="update_available_title">Update available: v%1$s</string>
+    <string name="update_checking_title">Checking for updates…</string>
+    <string name="update_version_title">Version v%1$s</string>
+    <string name="update_ready_subtitle">Download, verify SHA-256, and install in-app</string>
+    <string name="update_downloading_progress">Downloading %1$d%% (%2$.1f / %3$.1f MB)</string>
+    <string name="update_downloading_unknown">Downloading (%1$.1f MB)</string>
+    <string name="update_verifying_sha256">Verifying APK SHA-256 checksum…</string>
+    <string name="update_tap_after_permission">Allow installing unknown apps, then tap Install</string>
+    <string name="update_ready_install">APK verified and ready to install</string>
+    <string name="update_already_latest">You are up to date</string>
+    <string name="update_check_failed_short">Update check failed, tap to retry</string>
+    <string name="update_tap_to_check">Tap to check ClawKit cloud releases</string>
+    <string name="update_now_button">Update</string>
+    <string name="update_install_now_button">Install</string>
+    <string name="update_check_button">Check</string>
+    <string name="update_grant_install_permission">Please enable Install unknown apps for ClawKit Remote, then tap Install</string>
+    <string name="update_download_failed">Update failed: %1$s</string>
+
 </resources>
