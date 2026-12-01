@@ -727,4 +727,10 @@
     <string name="update_grant_install_permission">请开启“允许安装来自此来源的应用”后再返回点安装</string>
     <string name="update_download_failed">更新失败：%1$s</string>
 
+    <string name="fs_nav_back">返回</string>
+    <string name="fs_nav_home">主页</string>
+    <string name="fs_nav_recents">多任务</string>
+    <string name="fs_nav_apps">应用列表</string>
+    <string name="fs_nav_exit">退出</string>
+
 </resources>

@@ -1026,7 +1026,7 @@ class Scrcpy(
     ): Session.SessionInfo {
         // 会话配置可能被并发替换, 先取局部快照, 本次启动全程用同一套
         val cfg = sessionConfig
-        NativeAdbService.push(serverJar.toPath(), cfg.serverRemotePath)
+        ensureServerJarOnDevice(serverJar, cfg)
 
         val serverParams = options.toServerParams(scid)
 
@@ -1052,6 +1052,24 @@ class Scrcpy(
             Log.e(TAG, "executeServer(): WARNING - session was cleared immediately after start()!")
         }
         return sessionInfo
+    }
+
+    private suspend fun ensureServerJarOnDevice(serverJar: File, cfg: SessionConfig) {
+        val localSize = serverJar.length()
+        if (cfg.customServerUri.isNullOrBlank() && localSize > 0L) {
+            val remotePath = cfg.serverRemotePath
+            val remoteSize = runCatching {
+                val out = NativeAdbService.shell(
+                    "stat -c %s '$remotePath' 2>/dev/null || wc -c < '$remotePath' 2>/dev/null || true",
+                )
+                Regex("\\d+").find(out.trim())?.value?.toLongOrNull()
+            }.getOrNull()
+            if (remoteSize == localSize) {
+                Log.i(TAG, "ensureServerJarOnDevice(): cache hit ($localSize bytes), skipping push")
+                return
+            }
+        }
+        NativeAdbService.push(serverJar.toPath(), cfg.serverRemotePath)
     }
 
     private fun extractAssetToCache(assetPath: String): File {

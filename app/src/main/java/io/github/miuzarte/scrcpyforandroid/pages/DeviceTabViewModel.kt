@@ -864,8 +864,8 @@ internal class DeviceTabViewModel(
         sessionReconnectBlacklistHosts += disconnected.host
     }
 
-    suspend fun connectWithTimeout(host: String, port: Int) {
-        connectionController.connectWithTimeout(host, port, ADB_CONNECT_TIMEOUT_MS)
+    suspend fun connectWithTimeout(host: String, port: Int, timeoutMs: Long = ADB_CONNECT_TIMEOUT_MS) {
+        connectionController.connectWithTimeout(host, port, timeoutMs)
     }
 
     suspend fun connectAddresses(addresses: List<String>): ConnectionTarget {
@@ -1097,11 +1097,29 @@ internal class DeviceTabViewModel(
         startAppOverride: String? = null,
     ) {
         val activeBundle = resolveScrcpyBundle(connectedScrcpyProfileId.value)
-        val options = scrcpyOptions.toClientOptions(activeBundle).fix()
+        val rawOptions = scrcpyOptions.toClientOptions(activeBundle).fix()
+        val isSshWan = currentTarget.value?.connectionType == DeviceConnectionType.SSH_TUNNEL
+        val wanTuned = if (isSshWan) {
+            // Keep MediaCodec in zero-reorder low-latency mode & stay well below 5 Mbps VPS cap
+            // to prevent TCP bufferbloat over SSH forwarding.
+            scrcpy.sessionConfig = scrcpy.sessionConfig.copy(lowLatency = true)
+            val isDefaultProfile = connectedScrcpyProfileId.value == ScrcpyOptions.GLOBAL_PROFILE_ID
+            rawOptions.copy(
+                maxSize = if (rawOptions.maxSize == 0u.toUShort()) 960u else rawOptions.maxSize,
+                videoBitRate = if (rawOptions.videoBitRate <= 0) 2_000_000 else rawOptions.videoBitRate,
+                maxFps = rawOptions.maxFps.ifBlank { "35" },
+                videoCodecOptions = rawOptions.videoCodecOptions.ifBlank { "i-frame-interval=2" },
+                audio = if (isDefaultProfile) false else rawOptions.audio,
+                audioPlayback = if (isDefaultProfile) false else rawOptions.audioPlayback,
+                cleanup = false,
+            )
+        } else {
+            rawOptions
+        }
         val resolvedOptions = startAppOverride
             ?.takeIf { it.isNotBlank() }
-            ?.let { options.copy(startApp = it) }
-            ?: options
+            ?.let { wanTuned.copy(startApp = it) }
+            ?: wanTuned
         val session = scrcpy.start(resolvedOptions)
         _pendingScrollToPreview.value = resolvedOptions.video && resolvedOptions.videoPlayback
 
@@ -1332,17 +1350,18 @@ internal class DeviceTabViewModel(
                 while (!connectedOk) {
                     currentCoroutineContext().ensureActive()
                     try {
-                        connectWithTimeout(tunnel.localHost, tunnel.localPort)
+                        val attemptTimeout = (deadline - SystemClock.elapsedRealtime()).coerceIn(1_200L, 2_500L)
+                        connectWithTimeout(tunnel.localHost, tunnel.localPort, attemptTimeout)
                         connectedOk = true
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (e: Exception) {
                         lastErr = e
                         val remaining = deadline - SystemClock.elapsedRealtime()
-                        if (remaining <= 800L || !SshTunnelSession.isAlive()) {
+                        if (remaining <= 400L || !SshTunnelSession.isAlive()) {
                             break
                         }
-                        delay(1_000L)
+                        delay(300L)
                     }
                 }
                 if (!connectedOk) {

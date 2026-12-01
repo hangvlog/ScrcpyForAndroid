@@ -728,4 +728,10 @@
     <string name="update_grant_install_permission">Please enable Install unknown apps for ClawKit Remote, then tap Install</string>
     <string name="update_download_failed">Update failed: %1$s</string>
 
+    <string name="fs_nav_back">Back</string>
+    <string name="fs_nav_home">Home</string>
+    <string name="fs_nav_recents">Recents</string>
+    <string name="fs_nav_apps">Apps</string>
+    <string name="fs_nav_exit">Exit</string>
+
 </resources>

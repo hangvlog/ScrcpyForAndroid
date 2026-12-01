@@ -5,10 +5,17 @@ import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
+import com.jcraft.jsch.SocketFactory
 import com.jcraft.jsch.UserInfo
 import io.github.miuzarte.scrcpyforandroid.models.SshTunnelConfig
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.Socket
 import java.util.Base64
 import java.util.Properties
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 data class ActiveSshTunnel(
@@ -98,26 +105,19 @@ object SshTunnelSession {
             "SSH private key is missing for this device. Import or paste a private key first."
         }
 
-        // 1. Optional on-demand wake call (runs before SSH connect so the target phone can start
-        //    its reverse tunnel in parallel while our SSH session authenticates).
-        var wakeTriggered = false
-        var remoteAlreadyRunning = false
-        if (config.wakeUrl.isNotBlank()) {
+        // 1. Fire optional on-demand wake in parallel with JSch SSH handshake so both
+        //    complete concurrently instead of paying wake + SSH latency sequentially.
+        val wakeExecutor = if (config.wakeUrl.isNotBlank()) Executors.newSingleThreadExecutor() else null
+        val wakeFuture = wakeExecutor?.submit(Callable {
             Log.i(TAG, "openTunnel(): triggering wake endpoint for device=$deviceId")
-            val wakeRes = RemoteWakeClient.postAction(
+            RemoteWakeClient.postAction(
                 url = config.wakeUrl,
                 bearerToken = credentials.wakeToken,
                 bodyJson = """{"reason":"scrcpy-android-connect"}""",
             )
-            if (!wakeRes.ok) {
-                throw IllegalStateException("Remote wake failed (${wakeRes.statusCode}): ${wakeRes.message}")
-            }
-            wakeTriggered = true
-            remoteAlreadyRunning = wakeRes.tunnelRunning
-            Log.i(TAG, "openTunnel(): wake ok, tunnelRunning=$remoteAlreadyRunning")
-        }
+        })
 
-        // 2. Build JSch session with in-memory key and pinned SHA-256 host key verification.
+        // 2. Build JSch session with low-latency TCP_NODELAY socket and fast mobile ciphers.
         val jsch = JSch()
         val hostKeyRepo = PinnedFingerprintHostKeyRepository(config.hostKeyFingerprint)
         jsch.hostKeyRepository = hostKeyRepo
@@ -133,8 +133,13 @@ object SshTunnelSession {
                 put("MaxAuthTries", "2")
                 put("server_host_key", "ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256")
                 put("PubkeyAcceptedAlgorithms", "ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256")
+                put("cipher.c2s", "chacha20-poly1305@openssh.com,aes128-gcm@openssh.com,aes128-ctr,aes256-gcm@openssh.com,aes256-ctr")
+                put("cipher.s2c", "chacha20-poly1305@openssh.com,aes128-gcm@openssh.com,aes128-ctr,aes256-gcm@openssh.com,aes256-ctr")
+                put("compression.s2c", "none")
+                put("compression.c2s", "none")
             }
             setConfig(props)
+            setSocketFactory(LowLatencySshSocketFactory)
             serverAliveInterval = SERVER_ALIVE_INTERVAL_MS
             serverAliveCountMax = SERVER_ALIVE_COUNT_MAX
         }
@@ -153,6 +158,19 @@ object SshTunnelSession {
                 config.remoteBindHost,
                 config.remoteBindPort,
             )
+
+            var wakeTriggered = false
+            var remoteAlreadyRunning = false
+            if (wakeFuture != null) {
+                val wakeRes = wakeFuture.get(12, TimeUnit.SECONDS)
+                if (!wakeRes.ok) {
+                    throw IllegalStateException("Remote wake failed (${wakeRes.statusCode}): ${wakeRes.message}")
+                }
+                wakeTriggered = true
+                remoteAlreadyRunning = wakeRes.tunnelRunning
+                Log.i(TAG, "openTunnel(): wake ok, tunnelRunning=$remoteAlreadyRunning")
+            }
+
             val tunnel = ActiveSshTunnel(
                 deviceId = deviceId,
                 localHost = "127.0.0.1",
@@ -188,6 +206,7 @@ object SshTunnelSession {
             }
             throw IllegalStateException("SSH tunnel failed: ${e.message ?: e.javaClass.simpleName}", e)
         } finally {
+            wakeExecutor?.shutdownNow()
             privBytes.fill(0)
             passBytes?.fill(0)
         }
@@ -238,4 +257,15 @@ object SshTunnelSession {
 
     /** Utility used by unit tests & UI to verify OpenSSH host key blobs. */
     internal fun decodeOpenSshKeyBase64(b64: String): ByteArray = Base64.getDecoder().decode(b64.trim())
+}
+
+private object LowLatencySshSocketFactory : SocketFactory {
+    override fun createSocket(host: String, port: Int): Socket = Socket(host, port).apply {
+        tcpNoDelay = true
+        runCatching { sendBufferSize = 256 * 1024 }
+        runCatching { receiveBufferSize = 256 * 1024 }
+    }
+
+    override fun getInputStream(socket: Socket): InputStream = socket.getInputStream()
+    override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
 }

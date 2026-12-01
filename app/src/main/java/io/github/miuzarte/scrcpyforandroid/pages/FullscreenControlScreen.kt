@@ -418,65 +418,58 @@ fun FullscreenControlScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(Color.Black)
                 .padding(contentPadding),
         ) {
             val session = currentSession ?: return@Box
-            FullscreenControlPage(
-                scrcpy = scrcpy,
-                session = session,
-                onDismiss = onBack,
-                showDebugInfo = fullscreenDebugInfo && !isInPip,
-                currentFps = currentFps,
-                gamepadDeviceName = asBundle.gamepadDeviceName.ifBlank { GamepadHid.NAME },
-                imeRequestToken = imeRequestToken,
-                enableBackHandler = false,
-                interactive = !isInPip,
-                onVideoBoundsInWindowChanged = onVideoBoundsInWindowChanged,
-                onImeCommitText = ::commitImeText,
-                onInjectTouch = { action, pointerId, x, y, pressure, actionButton, buttons ->
-                    withContext(Dispatchers.IO) {
-                        scrcpy.injectTouch(
-                            action = action,
-                            pointerId = pointerId,
-                            x = x,
-                            y = y,
-                            screenWidth = session.width,
-                            screenHeight = session.height,
-                            pressure = pressure,
-                            actionButton = actionButton,
-                            buttons = buttons,
-                        )
-                    }
-                },
-                onBackOrScreenOn = { action ->
-                    withContext(Dispatchers.IO) { scrcpy.pressBackOrTurnScreenOn(action) }
-                },
-            )
-
-            if (showFullscreenVirtualButtons && !isInPip) {
-                bar.Fullscreen(
-                    modifier = Modifier.align(
-                        when (fullscreenVirtualButtonDock) {
-                            VirtualButtonBar.FullscreenDock.TOP -> Alignment.TopCenter
-                            VirtualButtonBar.FullscreenDock.BOTTOM -> Alignment.BottomCenter
-                            VirtualButtonBar.FullscreenDock.LEFT -> Alignment.CenterStart
-                            VirtualButtonBar.FullscreenDock.RIGHT -> Alignment.CenterEnd
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    FullscreenControlPage(
+                        scrcpy = scrcpy,
+                        session = session,
+                        onDismiss = onBack,
+                        showDebugInfo = fullscreenDebugInfo && !isInPip,
+                        currentFps = currentFps,
+                        gamepadDeviceName = asBundle.gamepadDeviceName.ifBlank { GamepadHid.NAME },
+                        imeRequestToken = imeRequestToken,
+                        enableBackHandler = false,
+                        interactive = !isInPip,
+                        onVideoBoundsInWindowChanged = onVideoBoundsInWindowChanged,
+                        onImeCommitText = ::commitImeText,
+                        onInjectTouch = { action, pointerId, x, y, pressure, actionButton, buttons ->
+                            withContext(Dispatchers.IO) {
+                                scrcpy.injectTouch(
+                                    action = action,
+                                    pointerId = pointerId,
+                                    x = x,
+                                    y = y,
+                                    screenWidth = session.width,
+                                    screenHeight = session.height,
+                                    pressure = pressure,
+                                    actionButton = actionButton,
+                                    buttons = buttons,
+                                )
+                            }
                         },
-                    ),
-                    dock = fullscreenVirtualButtonDock,
-                    reverseOrder = fullscreenVirtualButtonReverseOrder,
-                    thickness = fullscreenVirtualButtonHeight,
-                    onAction = ::handleButtonAction,
-                    passwordChildren = passwordPickerEntries,
-                )
-            }
+                        onBackOrScreenOn = { action ->
+                            withContext(Dispatchers.IO) { scrcpy.pressBackOrTurnScreenOn(action) }
+                        },
+                    )
+                }
 
-            if (asBundle.showFullscreenFloatingButton && !isInPip) {
-                ballBar.FloatingBall(
-                    modifier = Modifier.fillMaxSize(),
-                    onAction = ::handleButtonAction,
-                    passwordChildren = passwordPickerEntries,
-                )
+                if (!isInPip) {
+                    UuFullscreenNavBar(
+                        onBackKey = { handleButtonAction(VirtualButtonAction.BACK) },
+                        onHomeKey = { handleButtonAction(VirtualButtonAction.HOME) },
+                        onRecentsKey = { handleButtonAction(VirtualButtonAction.APP_SWITCH) },
+                        onAllApps = { virtualButtonHost.handleShowAllApps() },
+                        onExitFullscreen = onBack,
+                    )
+                }
             }
 
             AppListBottomSheet(

@@ -139,7 +139,7 @@ class AppSettings(context: Context): Settings(context, "AppSettings") {
         // Scrcpy
         val LOW_LATENCY = Pair(
             booleanPreferencesKey("low_latency"),
-            false,
+            true,
         )
         val DOWNSIZE_ON_DECODE_ERROR = Pair(
             booleanPreferencesKey("downsize_on_decode_error"),
@@ -181,7 +181,7 @@ class AppSettings(context: Context): Settings(context, "AppSettings") {
         )
         val FULLSCREEN_VIRTUAL_BUTTON_HEIGHT_DP = Pair(
             intPreferencesKey("fullscreen_virtual_button_height_dp"),
-            16,
+            44,
         )
         val FULLSCREEN_VIRTUAL_BUTTON_DOCK = Pair(
             stringPreferencesKey("fullscreen_virtual_button_dock"),
@@ -189,7 +189,7 @@ class AppSettings(context: Context): Settings(context, "AppSettings") {
         )
         val SHOW_FULLSCREEN_FLOATING_BUTTON = Pair(
             booleanPreferencesKey("show_fullscreen_floating_button"),
-            true,
+            false,
         )
         val FULLSCREEN_FLOATING_BUTTON_SIZE_DP = Pair(
             intPreferencesKey("fullscreen_floating_button_size_dp"),
@@ -224,7 +224,7 @@ class AppSettings(context: Context): Settings(context, "AppSettings") {
             stringPreferencesKey("virtual_buttons_layout"),
             "more:1" +
 
-                    ",app_switch:1,home:0,back:1" +
+                    ",app_switch:1,home:1,back:1" +
 
                     ",password_input:0" +
                     ",all_apps:0" +
