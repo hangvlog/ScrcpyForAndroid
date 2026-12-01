@@ -268,7 +268,7 @@ class AppSettings(context: Context): Settings(context, "AppSettings") {
         )
         val ADB_AUTO_RECONNECT_PAIRED_DEVICE = Pair(
             booleanPreferencesKey("adb_auto_reconnect_paired_device"),
-            true,
+            false,
         )
         val ADB_MDNS_LAN_DISCOVERY = Pair(
             // 没必要加开关, 保持启用

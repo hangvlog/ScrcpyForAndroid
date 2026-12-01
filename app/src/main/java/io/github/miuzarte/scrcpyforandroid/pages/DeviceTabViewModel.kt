@@ -21,6 +21,7 @@ import io.github.miuzarte.scrcpyforandroid.nativecore.ClawKitSsoClient
 import io.github.miuzarte.scrcpyforandroid.nativecore.ClawKitSsoSession
 import io.github.miuzarte.scrcpyforandroid.nativecore.ClawKitSsoStore
 import io.github.miuzarte.scrcpyforandroid.nativecore.DirectAdbTransport
+import io.github.miuzarte.scrcpyforandroid.nativecore.LocalDeviceFilter
 import io.github.miuzarte.scrcpyforandroid.nativecore.QrPairingCredentials
 import io.github.miuzarte.scrcpyforandroid.nativecore.SshTunnelCredentialStore
 import io.github.miuzarte.scrcpyforandroid.nativecore.SshTunnelCredentials
@@ -313,12 +314,23 @@ internal class DeviceTabViewModel(
             }
         }
 
-        // Sync savedShortcuts from qdBundle serialized list
+        // Sync savedShortcuts from qdBundle serialized list (purging any self-device entries)
         viewModelScope.launch {
             _qdBundle.collectLatest { bundle ->
-                val parsed = DeviceShortcuts.unmarshalFrom(bundle.quickDevicesList)
+                val rawParsed = DeviceShortcuts.unmarshalFrom(bundle.quickDevicesList)
+                val localIps = withContext(Dispatchers.IO) { LocalDeviceFilter.localIpAddresses() }
+                val filteredDevices = rawParsed.devices.filterNot {
+                    LocalDeviceFilter.isSelfDeviceShortcut(it, localIps, Build.MODEL.orEmpty())
+                }
+                val parsed = DeviceShortcuts(filteredDevices)
                 if (parsed.marshalToString() != _savedShortcuts.value.marshalToString()) {
                     _savedShortcuts.value = parsed
+                }
+                if (filteredDevices.size != rawParsed.devices.size) {
+                    val cleaned = parsed.marshalToString()
+                    if (cleaned != _qdBundle.value.quickDevicesList) {
+                        _qdBundle.update { it.copy(quickDevicesList = cleaned) }
+                    }
                 }
             }
         }
@@ -1669,27 +1681,35 @@ internal class DeviceTabViewModel(
                 isAdbConnecting = { _adbConnecting.value },
                 hasActiveSession = { sessionInfo.value != null },
                 savedShortcuts = { _savedShortcuts.value.toList() },
-                isBlacklisted = { host -> sessionReconnectBlacklistHosts.contains(host) },
+                isBlacklisted = { host ->
+                    sessionReconnectBlacklistHosts.contains(host) || LocalDeviceFilter.isLocalDeviceHost(host)
+                },
                 connectTimeoutMs = ADB_CONNECT_TIMEOUT_MS,
                 probeTimeoutMs = ADB_TCP_PROBE_TIMEOUT_MS,
                 discoverConnectService = {
-                    adbCoordinator.discoverConnectService(
+                    val found = adbCoordinator.discoverConnectService(
                         ADB_AUTO_RECONNECT_DISCOVER_TIMEOUT_MS,
                         _asBundle.value.adbMdnsLanDiscovery,
                     )
+                    found?.takeUnless { (host, _) -> LocalDeviceFilter.isLocalDeviceHost(host) }
                 },
                 onMdnsPortChanged = { host, oldPort, newPort ->
-                    _savedShortcuts.update { it.upsertByHost(host, newPort) }
-                    logEvent(R.string.vm_mdns_updated, host, oldPort, newPort)
+                    if (!LocalDeviceFilter.isLocalDeviceHost(host)) {
+                        _savedShortcuts.update { it.upsertByHost(host, newPort) }
+                        logEvent(R.string.vm_mdns_updated, host, oldPort, newPort)
+                    }
                 },
                 onKnownDeviceReconnected = { target ->
-                    _savedShortcuts.update { it.update(host = target.host, port = target.port) }
-                    logEvent(R.string.vm_quick_probe_success, target.host, target.port)
+                    if (!LocalDeviceFilter.isLocalDeviceHost(target.host)) {
+                        _savedShortcuts.update { it.update(host = target.host, port = target.port) }
+                        logEvent(R.string.vm_quick_probe_success, target.host, target.port)
+                    }
                 },
                 onDiscoveredDeviceReconnected = { host, port, _ ->
-                    // 列表里存的是旧端口, 按 host 覆盖端口
-                    _savedShortcuts.update { it.upsertByHost(host, port) }
-                    logEvent(R.string.vm_quick_probe_success, host, port)
+                    if (!LocalDeviceFilter.isLocalDeviceHost(host)) {
+                        _savedShortcuts.update { it.upsertByHost(host, port) }
+                        logEvent(R.string.vm_quick_probe_success, host, port)
+                    }
                 },
                 retryIntervalMs = ADB_AUTO_RECONNECT_RETRY_INTERVAL_MS,
             )

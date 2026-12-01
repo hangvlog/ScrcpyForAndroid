@@ -145,15 +145,12 @@ internal object AdbMdnsDiscoverer {
                         if (matchHostAddress != null && hostAddress != matchHostAddress) return
 
                         if (!includeLanDevices) {
-                            val isLocalHost = runCatching {
-                                NetworkInterface.getNetworkInterfaces().asSequence().any { intf ->
-                                    intf.inetAddresses.asSequence().any { addr ->
-                                        addr.hostAddress == hostAddress
-                                    }
-                                }
-                            }.getOrDefault(false)
+                            val isLocalHost = LocalDeviceFilter.isLocalDeviceHost(hostAddress)
                             if (!isLocalHost) return
                             if (!isPortOpened(serviceInfo.port)) return
+                        } else if (LocalDeviceFilter.isLocalDeviceHost(hostAddress)) {
+                            // Never discover or auto-add the current phone itself as a remote target.
+                            return
                         }
 
                         if (resultPort.compareAndSet(-1, serviceInfo.port)) {
