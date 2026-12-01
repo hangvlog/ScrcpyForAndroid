@@ -36,11 +36,13 @@ import io.github.miuzarte.scrcpyforandroid.models.DeviceShortcut
 import io.github.miuzarte.scrcpyforandroid.nativecore.UsbAdbDeviceWatcher
 import io.github.miuzarte.scrcpyforandroid.nativecore.UsbDeviceEvent
 import io.github.miuzarte.scrcpyforandroid.password.rememberPasswordPickerEntries
+import io.github.miuzarte.scrcpyforandroid.scrcpy.ClientOptions
 import io.github.miuzarte.scrcpyforandroid.services.AppRuntime
 import io.github.miuzarte.scrcpyforandroid.ui.contextClick
 import io.github.miuzarte.scrcpyforandroid.widgets.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.*
 
 @Composable
@@ -418,15 +420,55 @@ internal fun DeviceTabScreen(
                                 PreviewCard(
                                     modifier = Modifier,
                                     sessionInfo = sessionInfo,
-                                    previewHeightDp = asBundle.devicePreviewCardHeightDp,
-                                    directControlEnabled = asBundle.previewDirectControl,
-                                    touchEventHandler = viewModel.scrcpyTouchEventHandler,
-                                    imeRequestToken = imeRequestToken,
-                                    onImeCommitText = viewModel::commitImeText,
-                                    onImeDeleteSurroundingText = viewModel::deleteImeSurroundingText,
-                                    onImeKeyEvent = viewModel::sendImeKeyEvent,
+                                    previewHeightDp = asBundle.devicePreviewCardHeightDp.coerceAtLeast(120),
                                     onOpenFullscreen = ::openFullscreenControl,
-                                    onTouchActiveChanged = onPreviewGestureLockChanged,
+                                    directControlEnabled = false,
+                                    onInjectTouch = { action, pointerId, x, y, pressure, actionButton, buttons ->
+                                        val session = sessionInfo
+                                        if (session != null) {
+                                            withContext(Dispatchers.IO) {
+                                                viewModel.injectTouch(
+                                                    action = action,
+                                                    pointerId = pointerId,
+                                                    x = x,
+                                                    y = y,
+                                                    screenWidth = session.width,
+                                                    screenHeight = session.height,
+                                                    pressure = pressure,
+                                                    actionButton = actionButton,
+                                                    buttons = buttons,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onBackOrScreenOn = { action ->
+                                        withContext(Dispatchers.IO) {
+                                            viewModel.pressBackOrTurnScreenOn(action)
+                                        }
+                                    },
+                                    imeRequestToken = imeRequestToken,
+                                    onImeCommitText = { text ->
+                                        scope.launch { viewModel.commitImeText(text) }
+                                    },
+                                    onImeDeleteSurroundingText = { beforeLength, _ ->
+                                        submitImeDeleteSurroundingText(
+                                            scrcpy = viewModel.scrcpy,
+                                            beforeLength = beforeLength,
+                                            afterLength = 0,
+                                        )
+                                    },
+                                    onImeKeyEvent = { event ->
+                                        submitImeKeyEvent(
+                                            scrcpy = viewModel.scrcpy,
+                                            event = event,
+                                            keyInjectMode = sessionInfo?.keyInjectMode
+                                                ?: ClientOptions.KeyInjectMode.MIXED,
+                                            forwardKeyRepeat = sessionInfo?.forwardKeyRepeat ?: true,
+                                        )
+                                    },
+                                    autoBringIntoView = false,
+                                    onAutoBringIntoViewConsumed = { viewModel.clearPendingScrollToPreview() },
+                                    onTouchActiveChanged = {},
                                 )
                                 VirtualButtonCard(
                                     busy = busy,
@@ -471,6 +513,8 @@ internal fun DeviceTabScreen(
                                 sessionInfo = sessionInfo,
                                 onDisconnect = if (currentTarget?.connectionType == DeviceConnectionType.USB) null
                                 else ({ viewModel.onDisconnectCurrent(currentTarget) }),
+                                showFullscreenAction = false,
+                                onOpenFullscreen = ::openFullscreenControl,
                             )
                         }
                     }
