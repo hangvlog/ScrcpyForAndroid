@@ -416,6 +416,7 @@ internal fun DeviceTabScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(UiSpacing.PageItem)) {
                             if (canShowPreviewControls) {
                                 PreviewCard(
+                                    modifier = Modifier,
                                     sessionInfo = sessionInfo,
                                     previewHeightDp = asBundle.devicePreviewCardHeightDp,
                                     directControlEnabled = asBundle.previewDirectControl,
