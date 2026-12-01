@@ -733,5 +733,6 @@
     <string name="fs_nav_recents">Recents</string>
     <string name="fs_nav_apps">Apps</string>
     <string name="fs_nav_exit">Exit</string>
+    <string name="assist_sub_plugins">Plugins</string>
 
 </resources>

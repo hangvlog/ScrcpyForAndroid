@@ -54,13 +54,14 @@ internal fun AssistTabScreen(
 
     val subLabels = listOf(
         stringResource(R.string.assist_sub_manual),
+        stringResource(R.string.assist_sub_plugins),
         stringResource(R.string.main_tab_terminal),
         stringResource(R.string.main_tab_files),
     )
 
     LaunchedEffect(subTab) {
-        if (subTab != 1) onTerminalGestureLockChanged(false)
-        if (subTab != 2) {
+        if (subTab != 2) onTerminalGestureLockChanged(false)
+        if (subTab != 3) {
             onCanNavigateUpChange(false)
             onNavigateUpActionChange(null)
         }
@@ -189,13 +190,17 @@ internal fun AssistTabScreen(
                     }
                 }
 
-                1 -> TerminalScreen(
+                1 -> LocalPluginScreen(
                     bottomInnerPadding = bottomInnerPadding,
-                    isActive = isActive && subTab == 1,
+                )
+
+                2 -> TerminalScreen(
+                    bottomInnerPadding = bottomInnerPadding,
+                    isActive = isActive && subTab == 2,
                     onTerminalGestureLockChanged = onTerminalGestureLockChanged,
                 )
 
-                2 -> FileManagerScreen(
+                3 -> FileManagerScreen(
                     bottomInnerPadding = bottomInnerPadding,
                     onCanNavigateUpChange = onCanNavigateUpChange,
                     onNavigateUpActionChange = onNavigateUpActionChange,

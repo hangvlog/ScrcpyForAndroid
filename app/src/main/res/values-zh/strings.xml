@@ -732,5 +732,6 @@
     <string name="fs_nav_recents">多任务</string>
     <string name="fs_nav_apps">应用列表</string>
     <string name="fs_nav_exit">退出</string>
+    <string name="assist_sub_plugins">插件</string>
 
 </resources>
