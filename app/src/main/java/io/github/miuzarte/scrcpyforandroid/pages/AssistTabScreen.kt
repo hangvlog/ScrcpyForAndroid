@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.sp
 import io.github.miuzarte.scrcpyforandroid.R
 import io.github.miuzarte.scrcpyforandroid.constants.UiSpacing
 import io.github.miuzarte.scrcpyforandroid.models.ConnectionTarget
-import io.github.miuzarte.scrcpyforandroid.models.DeviceShortcut
 import io.github.miuzarte.scrcpyforandroid.scaffolds.SectionSmallTitle
 import io.github.miuzarte.scrcpyforandroid.services.AppRuntime
 import io.github.miuzarte.scrcpyforandroid.services.LocalInputService
@@ -139,15 +138,14 @@ internal fun AssistTabScreen(
                                 enabled = !adbConnecting,
                                 connecting = adbConnecting,
                                 onAddDevice = {
-                                    val target = ConnectionTarget.unmarshalFrom(quickConnectInput)
-                                        ?: return@QuickConnectCard
-                                    viewModel.upsertShortcut(DeviceShortcut(addresses = listOf(target.toString())))
-                                    AppRuntime.snackbar(R.string.device_added, target.host, target.port)
-                                    onSwitchToDevicesTab()
+                                    viewModel.addManualShortcut(quickConnectInput, onSwitchToDevicesTab)
                                 },
                                 onConnect = {
                                     val target = ConnectionTarget.unmarshalFrom(quickConnectInput)
-                                        ?: return@QuickConnectCard
+                                    if (target == null) {
+                                        AppRuntime.snackbar(R.string.device_invalid_address)
+                                        return@QuickConnectCard
+                                    }
                                     viewModel.onQuickConnect(target)
                                     onSwitchToDevicesTab()
                                 },

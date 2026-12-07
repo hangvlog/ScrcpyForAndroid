@@ -131,7 +131,11 @@ internal class DeviceTabViewModel(
     val quickConnectInput: StateFlow<String> = _quickConnectInput.asStateFlow()
 
     private val _savedShortcuts = MutableStateFlow(
-        DeviceShortcuts.unmarshalFrom(_qdBundle.value.quickDevicesList),
+        DeviceShortcuts(
+            DeviceShortcuts.unmarshalFrom(_qdBundle.value.quickDevicesList)
+                .devices
+                .filterNot { LocalDeviceFilter.isInvalidEmptyShortcut(it) },
+        ),
     )
     val savedShortcuts: StateFlow<DeviceShortcuts> = _savedShortcuts.asStateFlow()
 
@@ -314,13 +318,18 @@ internal class DeviceTabViewModel(
             }
         }
 
-        // Sync savedShortcuts from qdBundle serialized list (purging any self-device entries)
+        // Sync savedShortcuts from qdBundle serialized list (purging blank or self-device entries)
         viewModelScope.launch {
             _qdBundle.collectLatest { bundle ->
                 val rawParsed = DeviceShortcuts.unmarshalFrom(bundle.quickDevicesList)
                 val localIps = withContext(Dispatchers.IO) { LocalDeviceFilter.localIpAddresses() }
                 val filteredDevices = rawParsed.devices.filterNot {
-                    LocalDeviceFilter.isSelfDeviceShortcut(it, localIps, Build.MODEL.orEmpty())
+                    LocalDeviceFilter.shouldAutoPurgeShortcut(
+                        device = it,
+                        localIps = localIps,
+                        currentDeviceModel = Build.MODEL.orEmpty(),
+                        extraSelfNames = selfDeviceAliases(),
+                    )
                 }
                 val parsed = DeviceShortcuts(filteredDevices)
                 if (parsed.marshalToString() != _savedShortcuts.value.marshalToString()) {
@@ -441,8 +450,48 @@ internal class DeviceTabViewModel(
         }
     }
 
+    private fun selfDeviceAliases(): List<String> =
+        listOf(Build.DEVICE.orEmpty(), Build.PRODUCT.orEmpty()).filter { it.isNotBlank() }
+
+    private suspend fun purgeInvalidAndSelfShortcuts() {
+        val localIps = withContext(Dispatchers.IO) { LocalDeviceFilter.localIpAddresses() }
+        val aliases = selfDeviceAliases()
+        _savedShortcuts.update { current ->
+            val filtered = current.devices.filterNot {
+                LocalDeviceFilter.shouldAutoPurgeShortcut(
+                    device = it,
+                    localIps = localIps,
+                    currentDeviceModel = Build.MODEL.orEmpty(),
+                    extraSelfNames = aliases,
+                )
+            }
+            if (filtered.size == current.devices.size) current else DeviceShortcuts(filtered)
+        }
+    }
+
     fun upsertShortcut(shortcut: DeviceShortcut) {
+        if (LocalDeviceFilter.isInvalidEmptyShortcut(shortcut)) return
         _savedShortcuts.update { it.upsert(shortcut) }
+    }
+
+    fun addManualShortcut(rawInput: String, onAdded: () -> Unit) {
+        val target = ConnectionTarget.unmarshalFrom(rawInput)
+        if (target == null || target.host.isBlank()) {
+            AppRuntime.snackbar(R.string.device_invalid_address)
+            return
+        }
+        viewModelScope.launch {
+            val isLocal = withContext(Dispatchers.IO) {
+                LocalDeviceFilter.isLocalDeviceHost(target.host)
+            }
+            if (isLocal) {
+                AppRuntime.snackbar(R.string.device_cannot_add_self)
+                return@launch
+            }
+            upsertShortcut(DeviceShortcut(addresses = listOf(target.toString())))
+            AppRuntime.snackbar(R.string.device_added, target.host, target.port)
+            onAdded()
+        }
     }
 
     fun removeShortcut(id: String) {
@@ -703,6 +752,7 @@ internal class DeviceTabViewModel(
         val importedNames = result.profiles.map { payload ->
             importSshShortcutPayload(payload).displayTitle
         }
+        purgeInvalidAndSelfShortcuts()
         val adbSyncedCount = result.adbKeySync.count { it.status == "succeeded" }
         val summary = if (adbSyncedCount > 0) {
             AppRuntime.stringResource(R.string.sso_sync_summary_authorized, importedNames.size)
@@ -1609,9 +1659,13 @@ internal class DeviceTabViewModel(
         }
     }
 
-    /** 扫码配对得到的设备直接进快速设备列表: 同 IP 更新端口, 无条目则新增 */
-    private fun rememberPairedDevice(host: String, port: Int) {
-        _savedShortcuts.update { it.upsertByHost(host, port) }
+    /** 扫码配对得到的设备直接进快速设备列表: 同 IP 更新端口, 无条目则新增 (排除空地址与本机) */
+    private suspend fun rememberPairedDevice(host: String, port: Int) {
+        val trimmed = host.trim()
+        if (trimmed.isEmpty()) return
+        val isLocal = withContext(Dispatchers.IO) { LocalDeviceFilter.isLocalDeviceHost(trimmed) }
+        if (isLocal) return
+        _savedShortcuts.update { it.upsertByHost(trimmed, port) }
     }
 
     private suspend fun findConnectTarget(

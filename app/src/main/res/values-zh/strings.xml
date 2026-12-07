@@ -84,6 +84,8 @@
     <string name="device_hint_long_press_edit">长按可编辑</string>
     <string name="device_cannot_modify_connected">无法修改已连接的设备</string>
     <string name="device_added">已添加设备：%1$s:%2$s</string>
+    <string name="device_invalid_address">请输入有效的设备地址（如 IP:端口）</string>
+    <string name="device_cannot_add_self">无需添加本机设备</string>
     <string name="device_section_wireless_pairing">无线配对</string>
     <string name="device_section_scrcpy">Scrcpy</string>
     <string name="device_section_logs">日志</string>

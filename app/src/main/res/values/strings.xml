@@ -84,6 +84,8 @@
     <string name="device_hint_long_press_edit">Long press to edit</string>
     <string name="device_cannot_modify_connected">Cannot modify a connected device</string>
     <string name="device_added">Device added: %1$s:%2$s</string>
+    <string name="device_invalid_address">Please enter a valid device address (e.g. IP:port)</string>
+    <string name="device_cannot_add_self">Current device does not need to be added</string>
     <string name="device_section_wireless_pairing">Wireless pairing</string>
     <string name="device_section_scrcpy">Scrcpy</string>
     <string name="device_section_logs">Logs</string>

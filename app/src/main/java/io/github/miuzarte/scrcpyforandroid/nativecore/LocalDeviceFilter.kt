@@ -40,16 +40,37 @@ internal object LocalDeviceFilter {
         return normalized in LOOPBACK_HOSTS || normalized in localIps
     }
 
+    fun isInvalidEmptyShortcut(device: DeviceShortcut): Boolean {
+        if (device.isSshTunnelEnabled) return false
+        val parsedHosts = device.addresses
+            .mapNotNull { ConnectionTarget.unmarshalFrom(it)?.host }
+            .filter { it.isNotBlank() }
+        return parsedHosts.isEmpty()
+    }
+
     fun isSelfDeviceShortcut(
         device: DeviceShortcut,
         localIps: Set<String> = localIpAddresses(),
         currentDeviceModel: String = "",
+        extraSelfNames: Collection<String> = emptyList(),
     ): Boolean {
         if (device.isSshTunnelEnabled) return false
-        val model = currentDeviceModel.trim()
         val name = device.name.trim()
-        if (model.isNotEmpty() && (name.equals(model, ignoreCase = true) || name.startsWith("$model (", ignoreCase = true))) {
-            return true
+        if (name.isNotEmpty()) {
+            if (normalizeHost(name) in LOOPBACK_HOSTS) return true
+            val selfIdentifiers = buildList {
+                if (currentDeviceModel.isNotBlank()) add(currentDeviceModel.trim())
+                extraSelfNames.forEach { alias ->
+                    val trimmed = alias.trim()
+                    if (trimmed.isNotEmpty()) add(trimmed)
+                }
+            }
+            if (selfIdentifiers.any { id ->
+                    name.equals(id, ignoreCase = true) || name.startsWith("$id (", ignoreCase = true)
+                }
+            ) {
+                return true
+            }
         }
         val parsedHosts = device.addresses
             .mapNotNull { ConnectionTarget.unmarshalFrom(it)?.host }
@@ -57,4 +78,13 @@ internal object LocalDeviceFilter {
         if (parsedHosts.isEmpty()) return false
         return parsedHosts.all { isLocalDeviceHost(it, localIps) }
     }
+
+    fun shouldAutoPurgeShortcut(
+        device: DeviceShortcut,
+        localIps: Set<String> = localIpAddresses(),
+        currentDeviceModel: String = "",
+        extraSelfNames: Collection<String> = emptyList(),
+    ): Boolean =
+        isInvalidEmptyShortcut(device) ||
+                isSelfDeviceShortcut(device, localIps, currentDeviceModel, extraSelfNames)
 }

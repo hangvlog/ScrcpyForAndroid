@@ -417,6 +417,7 @@ data class ConnectionTarget(
          */
         fun unmarshalFrom(s: String): ConnectionTarget? {
             val input = s.trim()
+            if (input.isEmpty()) return null
 
             // 检测 USB 格式
             if (input.startsWith("usb:", ignoreCase = true)) {
@@ -491,6 +492,8 @@ data class ConnectionTarget(
                         Defaults.ADB_PORT
                 }
             }
+
+            if (host.isBlank()) return null
 
             return ConnectionTarget(
                 host = host,
