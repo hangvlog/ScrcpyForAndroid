@@ -1,13 +1,17 @@
 package io.github.miuzarte.scrcpyforandroid.services
 
+import android.os.Build
 import android.util.Log
 import io.github.miuzarte.scrcpyforandroid.BuildConfig
 import io.github.miuzarte.scrcpyforandroid.R
 import io.github.miuzarte.scrcpyforandroid.nativecore.ClawKitSsoStore
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -54,9 +58,52 @@ object AppUpdateChecker {
         data class Ready(val release: ReleaseInfo) : State
     }
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val checkMutex = Mutex()
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
+
+    @Volatile
+    private var lastCheckedAtMs: Long = 0L
+
+    internal fun shouldRunCheck(
+        state: State,
+        force: Boolean,
+        lastCheckedAtMs: Long,
+        nowMs: Long,
+        intervalMs: Long = CHECK_INTERVAL_MS,
+    ): Boolean {
+        if (state is State.Checking) return false
+        if (force) return true
+        return when (state) {
+            State.Idle, State.Error -> true
+            is State.Ready -> lastCheckedAtMs <= 0L || (nowMs - lastCheckedAtMs) >= intervalMs
+            State.Checking -> false
+        }
+    }
+
+    internal fun detectDeviceArch(supportedAbis: Array<String>? = runCatching { Build.SUPPORTED_ABIS }.getOrNull()): String {
+        val abis = supportedAbis.orEmpty()
+        for (abi in abis) {
+            when (abi.lowercase()) {
+                "arm64-v8a" -> return "arm64"
+                "armeabi-v7a", "armeabi" -> return "arm32"
+                "x86_64" -> return "x64"
+                "x86" -> return "x86"
+            }
+        }
+        return "arm64"
+    }
+
+    fun onAppForeground(currentVersion: String = BuildConfig.VERSION_NAME) {
+        val nowMs = System.currentTimeMillis()
+        if (!shouldRunCheck(_state.value, force = false, lastCheckedAtMs = lastCheckedAtMs, nowMs = nowMs)) {
+            return
+        }
+        scope.launch {
+            checkInternal(currentVersion, force = false)
+        }
+    }
 
     suspend fun ensureChecked(currentVersion: String = BuildConfig.VERSION_NAME) {
         checkInternal(currentVersion, force = false)
@@ -69,16 +116,36 @@ object AppUpdateChecker {
 
     private suspend fun checkInternal(currentVersion: String, force: Boolean) {
         checkMutex.withLock {
-            if (!force && (_state.value is State.Ready || _state.value is State.Checking)) return
+            val nowMs = System.currentTimeMillis()
+            if (!shouldRunCheck(_state.value, force = force, lastCheckedAtMs = lastCheckedAtMs, nowMs = nowMs)) {
+                return
+            }
             _state.value = State.Checking
             runCatching { fetchLatestRelease(currentVersion) }
-                .onSuccess { _state.value = State.Ready(it) }
+                .onSuccess {
+                    lastCheckedAtMs = System.currentTimeMillis()
+                    _state.value = State.Ready(it)
+                    if (!it.hasUpdate) {
+                        AppUpdateInstaller.resetIfInstalled(currentVersion)
+                    }
+                }
                 .onFailure { error ->
+                    val detailMsg = error.message ?: error.javaClass.simpleName
                     EventLogger.logEvent(
                         R.string.main_update_check_failed,
-                        error.message ?: error.javaClass.simpleName,
+                        detailMsg,
                         level = Log.WARN,
                         error = error,
+                    )
+                    UpdateTelemetryReporter.report(
+                        level = "warn",
+                        type = "api_error",
+                        message = "update_check_failed: $detailMsg",
+                        detail = mapOf(
+                            "currentVersion" to currentVersion,
+                            "arch" to detectDeviceArch(),
+                            "force" to force.toString(),
+                        ),
                     )
                     _state.value = State.Error
                 }
@@ -91,8 +158,9 @@ object AppUpdateChecker {
                 .getOrDefault(ClawKitSsoStore.DEFAULT_SERVER_BASE)
                 .trimEnd('/')
             val encodedVer = URLEncoder.encode(currentVersion.trim(), "UTF-8")
+            val arch = URLEncoder.encode(detectDeviceArch(), "UTF-8")
             val endpoint =
-                "$base/api/releases/$PRODUCT_NAME/update?current_version=$encodedVer&platform=android&arch=arm64&channel=stable"
+                "$base/api/releases/$PRODUCT_NAME/update?current_version=$encodedVer&platform=android&arch=$arch&channel=stable"
             val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 10_000

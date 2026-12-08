@@ -18,6 +18,8 @@ import io.github.miuzarte.scrcpyforandroid.password.PasswordRepository
 import io.github.miuzarte.scrcpyforandroid.password.hasAuthenticatedOrigin
 import io.github.miuzarte.scrcpyforandroid.services.AppRuntime
 import io.github.miuzarte.scrcpyforandroid.services.AppScreenOn
+import io.github.miuzarte.scrcpyforandroid.services.AppUpdateChecker
+import io.github.miuzarte.scrcpyforandroid.services.AppUpdateInstaller
 import kotlinx.coroutines.runBlocking
 
 // 生物认证需要 FragmentActivity
@@ -55,6 +57,8 @@ class MainActivity: LocalizedActivity() {
         super.onResume()
         applyMainOrientationPolicy()
         StreamActivity.dismissActivePictureInPicture()
+        AppUpdateInstaller.onAppResumed(this)
+        AppUpdateChecker.onAppForeground()
     }
 
     override fun onDestroy() {

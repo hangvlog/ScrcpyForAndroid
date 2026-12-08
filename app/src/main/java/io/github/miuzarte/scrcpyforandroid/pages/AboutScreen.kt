@@ -35,9 +35,13 @@ import androidx.core.net.toUri
 import io.github.miuzarte.scrcpyforandroid.BuildConfig
 import io.github.miuzarte.scrcpyforandroid.R
 import io.github.miuzarte.scrcpyforandroid.pages.effect.BgEffectBackground
+import io.github.miuzarte.scrcpyforandroid.services.AppRuntime
 import io.github.miuzarte.scrcpyforandroid.services.AppUpdateChecker
+import io.github.miuzarte.scrcpyforandroid.services.AppUpdateInstaller
 import io.github.miuzarte.scrcpyforandroid.ui.*
+import io.github.miuzarte.scrcpyforandroid.widgets.UuUpdateCard
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -138,6 +142,7 @@ private fun AboutContent(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     val updateState by AppUpdateChecker.state.collectAsState()
     val backdrop = rememberLayerBackdrop()
     var isOs3Effect by remember { mutableStateOf(true) }
@@ -154,12 +159,12 @@ private fun AboutContent(
     var initialLogoAreaY by remember { mutableFloatStateOf(0f) }
 
     val textAboutError = stringResource(R.string.about_error)
-    val (releaseStatusText, releasesUrl) = remember(textAboutError, updateState) {
+    val releaseStatusText = remember(textAboutError, updateState) {
         when (val state = updateState) {
-            AppUpdateChecker.State.Idle -> null to AppUpdateChecker.RELEASES_URL
-            AppUpdateChecker.State.Checking -> "..." to AppUpdateChecker.RELEASES_URL
-            is AppUpdateChecker.State.Ready -> state.release.latestVersion to state.release.htmlUrl
-            is AppUpdateChecker.State.Error -> textAboutError to AppUpdateChecker.RELEASES_URL
+            AppUpdateChecker.State.Idle -> null
+            AppUpdateChecker.State.Checking -> "..."
+            is AppUpdateChecker.State.Ready -> state.release.latestVersion
+            is AppUpdateChecker.State.Error -> textAboutError
         }
     }
 
@@ -369,6 +374,10 @@ private fun AboutContent(
                         .padding(bottom = padding.calculateBottomPadding()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    UuUpdateCard(
+                        hideWhenUpToDate = false,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
                     AboutCard {
                         ArrowPreference(
                             title = stringResource(R.string.about_project_repo),
@@ -399,12 +408,26 @@ private fun AboutContent(
                             },
                             onClick = {
                                 haptic.contextClick()
-                                context.startActivity(
-                                    Intent(
-                                        Intent.ACTION_VIEW,
-                                        releasesUrl.toUri(),
-                                    ),
-                                )
+                                val ready = (updateState as? AppUpdateChecker.State.Ready)?.release
+                                if (ready != null && ready.hasUpdate && ready.downloadUrl.isNotBlank()) {
+                                    AppUpdateInstaller.startDownloadAndInstall(context, ready)
+                                } else {
+                                    scope.launch {
+                                        when (val result = AppUpdateChecker.checkNow()) {
+                                            is AppUpdateChecker.State.Ready -> {
+                                                if (result.release.hasUpdate && result.release.downloadUrl.isNotBlank()) {
+                                                    AppUpdateInstaller.startDownloadAndInstall(context, result.release)
+                                                } else {
+                                                    AppRuntime.snackbar(R.string.update_already_latest)
+                                                }
+                                            }
+                                            is AppUpdateChecker.State.Error -> {
+                                                AppRuntime.snackbar(R.string.update_check_failed_short)
+                                            }
+                                            else -> Unit
+                                        }
+                                    }
+                                }
                             },
                         )
                     }

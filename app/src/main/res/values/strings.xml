@@ -727,6 +727,7 @@
     <string name="update_now_button">Update</string>
     <string name="update_install_now_button">Install</string>
     <string name="update_check_button">Check</string>
+    <string name="update_retry_button">Retry</string>
     <string name="update_grant_install_permission">Please enable Install unknown apps for ClawKit Remote, then tap Install</string>
     <string name="update_download_failed">Update failed: %1$s</string>
 

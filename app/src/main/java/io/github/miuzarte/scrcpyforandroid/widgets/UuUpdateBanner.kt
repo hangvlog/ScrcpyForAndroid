@@ -155,22 +155,88 @@ internal fun UuUpdateCard(
                 }
 
                 is AppUpdateInstaller.State.ReadyToInstall -> {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(palette.accentBlue)
-                            .clickable {
-                                haptic.contextClick()
-                                AppUpdateInstaller.triggerInstall(context, st.apkFile, st.version)
-                            }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = stringResource(R.string.update_install_now_button),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White,
-                        )
+                        if (readyRelease?.mandatory != true) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.pillBg)
+                                    .clickable {
+                                        haptic.contextClick()
+                                        AppUpdateInstaller.dismiss()
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.button_cancel),
+                                    fontSize = 13.sp,
+                                    color = palette.secondaryText,
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.accentBlue)
+                                .clickable {
+                                    haptic.contextClick()
+                                    AppUpdateInstaller.triggerInstall(context, st.apkFile, st.version, st.expectedSha256)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.update_install_now_button),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+
+                is AppUpdateInstaller.State.Error -> {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.pillBg)
+                                .clickable {
+                                    haptic.contextClick()
+                                    AppUpdateInstaller.dismiss()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.button_cancel),
+                                fontSize = 13.sp,
+                                color = palette.secondaryText,
+                            )
+                        }
+                        if (hasUpdate && readyRelease != null) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.accentBlue)
+                                    .clickable {
+                                        haptic.contextClick()
+                                        AppUpdateInstaller.startDownloadAndInstall(context, readyRelease)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.update_retry_button),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White,
+                                )
+                            }
+                        }
                     }
                 }
 
