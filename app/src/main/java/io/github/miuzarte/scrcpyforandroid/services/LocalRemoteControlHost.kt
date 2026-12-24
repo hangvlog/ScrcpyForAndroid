@@ -43,6 +43,7 @@ internal object LocalRemoteControlHost {
     private const val INSTALL_NOTIF_ID = 49102
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lifecycleLock = Any()
 
     @Volatile
     private var supervisorJob: Job? = null
@@ -87,13 +88,12 @@ internal object LocalRemoteControlHost {
             return
         }
 
-        if (supervisorJob?.isActive == true && isRunning()) {
-            scope.launch { onSnapshot(queryStatus(appCtx)) }
-            return
-        }
-
-        supervisorJob?.cancel()
-        supervisorJob = scope.launch {
+        synchronized(lifecycleLock) {
+            if (supervisorJob?.isActive == true) {
+                scope.launch { onSnapshot(queryStatus(appCtx)) }
+                return
+            }
+            supervisorJob = scope.launch {
             val dir = dataDir(appCtx).apply { mkdirs() }
             apksDir(appCtx).mkdirs()
             val ipcFile = File(dir, "ipc.sock")
@@ -196,24 +196,27 @@ internal object LocalRemoteControlHost {
                     backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
                 }
             }
+            }
         }
 
         startInstallWatcher(appCtx)
     }
 
     fun stop(context: Context, onSnapshot: (BuiltinDaemonSnapshot) -> Unit) {
-        intentionallyStopped = true
-        supervisorJob?.cancel()
-        supervisorJob = null
-        installWatcherJob?.cancel()
-        installWatcherJob = null
-        daemonProcess?.let { p ->
-            runCatching { p.destroy() }
-            runCatching {
-                if (!p.waitFor(1_500, TimeUnit.MILLISECONDS)) p.destroyForcibly()
+        synchronized(lifecycleLock) {
+            intentionallyStopped = true
+            supervisorJob?.cancel()
+            supervisorJob = null
+            installWatcherJob?.cancel()
+            installWatcherJob = null
+            daemonProcess?.let { p ->
+                runCatching { p.destroy() }
+                runCatching {
+                    if (!p.waitFor(1_500, TimeUnit.MILLISECONDS)) p.destroyForcibly()
+                }
             }
+            daemonProcess = null
         }
-        daemonProcess = null
         val appCtx = context.applicationContext
         val bin = builtinBinary(appCtx)
         onSnapshot(
