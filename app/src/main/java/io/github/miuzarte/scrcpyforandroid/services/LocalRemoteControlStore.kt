@@ -16,6 +16,7 @@ data class LocalRemoteControlConfig(
     val daemonSha256: String = LocalRemoteControlStore.DEFAULT_DAEMON_SHA256,
     val daemonVersion: String = LocalRemoteControlStore.DEFAULT_DAEMON_VERSION,
     val lastConnectPort: Int = 0,
+    val autoStart: Boolean = true,
 )
 
 data class RemoteControlCliStatus(
@@ -40,6 +41,7 @@ object LocalRemoteControlStore {
     private const val PREFS_NAME = "LocalRemoteControlStore"
     private const val KEY_SERVER_URL = "server_url"
     private const val KEY_LAST_PORT = "last_connect_port"
+    private const val KEY_AUTO_START = "auto_start"
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -67,12 +69,17 @@ object LocalRemoteControlStore {
                 .trim()
                 .ifBlank { DEFAULT_SERVER_URL },
             lastConnectPort = prefs.getInt(KEY_LAST_PORT, 0),
+            autoStart = prefs.getBoolean(KEY_AUTO_START, true),
         )
     }.getOrDefault(LocalRemoteControlConfig())
 
     fun saveLastConnectPort(port: Int) {
         if (port !in 1..65535) return
         runCatching { prefs.edit { putInt(KEY_LAST_PORT, port) } }
+    }
+
+    fun saveAutoStart(enabled: Boolean) {
+        runCatching { prefs.edit { putBoolean(KEY_AUTO_START, enabled) } }
     }
 
     internal fun parseCliStatusJson(raw: String): RemoteControlCliStatus? {

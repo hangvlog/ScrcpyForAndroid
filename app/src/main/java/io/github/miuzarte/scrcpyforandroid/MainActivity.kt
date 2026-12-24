@@ -20,6 +20,7 @@ import io.github.miuzarte.scrcpyforandroid.services.AppRuntime
 import io.github.miuzarte.scrcpyforandroid.services.AppScreenOn
 import io.github.miuzarte.scrcpyforandroid.services.AppUpdateChecker
 import io.github.miuzarte.scrcpyforandroid.services.AppUpdateInstaller
+import io.github.miuzarte.scrcpyforandroid.services.LocalRemoteControlManager
 import kotlinx.coroutines.runBlocking
 
 // 生物认证需要 FragmentActivity
@@ -31,6 +32,7 @@ class MainActivity: LocalizedActivity() {
 
         // no logEvent before context init
         AppRuntime.init(applicationContext)
+        LocalRemoteControlManager.ensureAutoStarted(applicationContext)
         AppScreenOn.register(window)
 
         runBlocking {
@@ -59,6 +61,7 @@ class MainActivity: LocalizedActivity() {
         StreamActivity.dismissActivePictureInPicture()
         AppUpdateInstaller.onAppResumed(this)
         AppUpdateChecker.onAppForeground()
+        LocalRemoteControlManager.ensureAutoStarted(applicationContext)
     }
 
     override fun onDestroy() {

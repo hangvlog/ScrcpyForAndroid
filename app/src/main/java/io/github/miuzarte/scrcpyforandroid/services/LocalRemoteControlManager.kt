@@ -2,8 +2,6 @@ package io.github.miuzarte.scrcpyforandroid.services
 
 import android.content.Context
 import android.util.Log
-import io.github.miuzarte.scrcpyforandroid.nativecore.DirectAdbConnection
-import io.github.miuzarte.scrcpyforandroid.nativecore.DirectAdbTransport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,11 +13,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
 import java.io.FileInputStream
 
 data class LocalRemoteControlUiState(
     val config: LocalRemoteControlConfig = LocalRemoteControlConfig(),
+    val builtinAvailable: Boolean = false,
+    val shellModeActive: Boolean = false,
     val binaryDownloaded: Boolean = false,
     val binarySizeBytes: Long = 0L,
     val downloadProgress: Float? = null,
@@ -40,12 +39,7 @@ data class LocalRemoteControlUiState(
 
 object LocalRemoteControlManager {
     private const val TAG = "LocalRemoteControl"
-    private const val SUBDIR = "plugins/clawkit-control"
-    private const val BIN_NAME = "clawkit-control-daemon"
-    private const val REMOTE_DIR = LocalRemoteControlStore.REMOTE_DIR
-    private const val REMOTE_BIN = "$REMOTE_DIR/$BIN_NAME"
-    private const val REMOTE_IPC = "$REMOTE_DIR/ipc.sock"
-    private const val REMOTE_LOG = "$REMOTE_DIR/daemon.log"
+    private const val TELEMETRY_PAGE = "/plugins/remote-control"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(LocalRemoteControlUiState())
@@ -54,122 +48,141 @@ object LocalRemoteControlManager {
     @Volatile
     private var activeJob: Job? = null
 
+    internal fun buildStopCommand(): String = LocalRemoteControlShellHelper.buildStopCommand()
+
+    internal fun buildLaunchCommand(serverUrl: String): String =
+        LocalRemoteControlShellHelper.buildLaunchCommand(serverUrl)
+
+    internal fun buildPidQueryCommand(): String = LocalRemoteControlShellHelper.buildPidQueryCommand()
+
     fun initialize(context: Context) {
+        val appCtx = context.applicationContext
         val cfg = LocalRemoteControlStore.load()
-        val bin = binaryFile(context)
-        val exists = bin.isFile && bin.length() > 512 * 1024L
+        val builtinBin = LocalRemoteControlHost.builtinBinary(appCtx)
+        val builtinOk = builtinBin.isFile && builtinBin.canExecute()
+        val downloadedBin = LocalRemoteControlShellHelper.binaryFile(appCtx)
+        val downloadedOk = downloadedBin.isFile && downloadedBin.length() > 512 * 1024L
         _state.update {
             it.copy(
                 config = cfg,
-                binaryDownloaded = exists,
-                binarySizeBytes = if (exists) bin.length() else 0L,
+                builtinAvailable = builtinOk,
+                binaryDownloaded = builtinOk || downloadedOk,
+                binarySizeBytes = if (builtinOk) builtinBin.length() else if (downloadedOk) downloadedBin.length() else 0L,
                 activeLocalPort = cfg.lastConnectPort,
             )
         }
+        if (cfg.autoStart && builtinOk && !LocalRemoteControlHost.isRunning() && !_state.value.shellModeActive) {
+            RemoteControlForegroundService.requestStart(appCtx)
+        } else if (LocalRemoteControlHost.isRunning()) {
+            scope.launch { applyBuiltinSnapshot(LocalRemoteControlHost.queryStatus(appCtx)) }
+        }
     }
 
-    private const val TELEMETRY_PAGE = "/plugins/remote-control"
-
-    internal fun buildStopCommand(): String =
-        "for p in \$(pidof $BIN_NAME 2>/dev/null) \$(pidof ${BIN_NAME.take(15)} 2>/dev/null); do kill \"\$p\" 2>/dev/null || true; done"
-
-    internal fun buildLaunchCommand(serverUrl: String): String {
-        val safeServer = serverUrl.replace("'", "")
-        val envPrefix = "CLAWKIT_CONTROL_DATA_DIR=$REMOTE_DIR " +
-            "CLAWKIT_CONTROL_IPC=$REMOTE_IPC " +
-            "CLAWKIT_CONTROL_SERVER='$safeServer'"
-        return "${buildStopCommand()}; sleep 0.3; " +
-            "if command -v setsid >/dev/null 2>&1; then " +
-            "$envPrefix setsid $REMOTE_BIN --run-foreground >$REMOTE_LOG 2>&1 </dev/null & " +
-            "else $envPrefix nohup $REMOTE_BIN --run-foreground >$REMOTE_LOG 2>&1 </dev/null & fi; " +
-            "sleep 0.3; echo LAUNCHED"
-    }
-
-    internal fun buildPidQueryCommand(): String =
-        "pidof $BIN_NAME 2>/dev/null || pidof ${BIN_NAME.take(15)} 2>/dev/null || true"
-
-    fun deployAndStart(context: Context, manualPort: Int? = null) {
+    fun ensureAutoStarted(context: Context) {
         val appCtx = context.applicationContext
-        launchExclusive("正在准备 ClawKit 远控受控端…") {
+        val cfg = LocalRemoteControlStore.load()
+        val builtinBin = LocalRemoteControlHost.builtinBinary(appCtx)
+        val builtinOk = builtinBin.isFile && builtinBin.canExecute()
+        _state.update {
+            it.copy(
+                config = cfg,
+                builtinAvailable = builtinOk,
+                binaryDownloaded = builtinOk || it.binaryDownloaded,
+                activeLocalPort = cfg.lastConnectPort,
+            )
+        }
+        if (!cfg.autoStart || !builtinOk || _state.value.shellModeActive) return
+        if (!LocalRemoteControlHost.isRunning()) {
+            RemoteControlForegroundService.requestStart(appCtx)
+        }
+    }
+
+    internal fun startBuiltinInService(context: Context) {
+        val appCtx = context.applicationContext
+        val cfg = LocalRemoteControlStore.load()
+        _state.update { it.copy(config = cfg, shellModeActive = false, lastError = null) }
+        LocalRemoteControlHost.start(appCtx, cfg.serverUrl) { snap -> applyBuiltinSnapshot(snap) }
+    }
+
+    internal fun stopBuiltinOnly(context: Context) {
+        LocalRemoteControlHost.stop(context.applicationContext) { snap ->
+            applyBuiltinSnapshot(snap, notice = "已停止本机远控中转")
+        }
+    }
+
+    fun startOrRestartBuiltin(context: Context) {
+        val appCtx = context.applicationContext
+        LocalRemoteControlStore.saveAutoStart(true)
+        _state.update {
+            it.copy(
+                config = it.config.copy(autoStart = true),
+                shellModeActive = false,
+                busy = true,
+                busyStep = "正在启动内置远控中转…",
+                lastError = null,
+                lastNotice = null,
+            )
+        }
+        scope.launch {
+            LocalRemoteControlHost.stop(appCtx) { }
+            delay(200)
+            RemoteControlForegroundService.requestStart(appCtx)
+            delay(1_200)
+            applyBuiltinSnapshot(LocalRemoteControlHost.queryStatus(appCtx))
+            _state.update { it.copy(busy = false, busyStep = "") }
+        }
+    }
+
+    fun refreshStatus(context: Context, manualPort: Int? = null) {
+        val appCtx = context.applicationContext
+        if (!_state.value.shellModeActive) {
+            scope.launch { applyBuiltinSnapshot(LocalRemoteControlHost.queryStatus(appCtx)) }
+            return
+        }
+        launchExclusive("正在查询无线调试 shell 远控状态…") {
             val cfg = _state.value.config
-            reportTelemetry("info", "rc_deploy_start", mapOf(
-                "manualPort" to (manualPort?.toString() ?: ""),
-                "lastPort" to cfg.lastConnectPort.toString(),
-                "daemonVersion" to cfg.daemonVersion,
-            ))
-            val localBin = ensureBinaryDownloaded(appCtx, cfg)
-
-            _state.update { it.copy(busyStep = "正在连接本机无线调试…") }
-            val (conn, port) = connectLocalAdb(manualPort ?: cfg.lastConnectPort.takeIf { it > 0 })
+            val (conn, port) = LocalRemoteControlShellHelper.connectLocalAdb(
+                manualPort ?: cfg.lastConnectPort.takeIf { it > 0 },
+                ::reportTelemetry,
+            )
             try {
-                _state.update { it.copy(activeLocalPort = port) }
                 LocalRemoteControlStore.saveLastConnectPort(port)
-                LocalWeChatPluginStore.saveLastConnectPort(port)
-
-                val remoteVer = conn.shell("cat $REMOTE_DIR/VERSION 2>/dev/null || true").trim()
-                val hasBin = conn.shell("test -x $REMOTE_BIN && echo OK || true").trim()
-                val pushed = remoteVer != cfg.daemonVersion || hasBin != "OK"
-                if (pushed) {
-                    _state.update { it.copy(busyStep = "正在推送远控守护程序（约 3.1 MB）…") }
-                    conn.shell("mkdir -p $REMOTE_DIR && ${buildStopCommand()}")
-                    delay(200)
-                    FileInputStream(localBin).use { fis ->
-                        conn.push(fis, REMOTE_BIN, 493)
-                    }
-                    conn.shell("chmod 755 $REMOTE_BIN && printf '%s' '${cfg.daemonVersion}' > $REMOTE_DIR/VERSION")
-                }
-
-                _state.update { it.copy(busyStep = "正在拉起后台远控守护进程…") }
-                val launchOut = conn.shell(buildLaunchCommand(cfg.serverUrl)).trim()
-
-                _state.update { it.copy(busyStep = "正在等待连接中转服务器…") }
-                var status = RemoteDaemonStatus()
-                repeat(8) {
-                    delay(800)
-                    status = queryRemoteStatus(conn)
-                    if (status.running && status.cli?.online == true) return@repeat
-                }
-                applyStatus(port, status, isStart = true)
-                val online = status.running && status.cli?.online == true
-                reportTelemetry(if (online) "info" else "warn", "rc_deploy_result", statusDetail(port, status, pushed, launchOut))
+                val status = LocalRemoteControlShellHelper.queryRemoteStatus(conn)
+                applyShellStatus(port, status, isStart = false)
+                reportTelemetry("info", "rc_refresh_result", LocalRemoteControlShellHelper.statusDetail(port, status))
             } finally {
                 runCatching { conn.close() }
             }
         }
     }
 
-    fun refreshStatus(manualPort: Int? = null) {
-        launchExclusive("正在查询远控受控端状态…") {
+    fun stopDaemon(context: Context, manualPort: Int? = null) {
+        val appCtx = context.applicationContext
+        LocalRemoteControlStore.saveAutoStart(false)
+        _state.update { it.copy(config = it.config.copy(autoStart = false)) }
+        LocalRemoteControlHost.stop(appCtx) { snap -> applyBuiltinSnapshot(snap, notice = "已停止本机远控受控端") }
+        RemoteControlForegroundService.requestStop(appCtx)
+        if (!_state.value.shellModeActive) return
+        launchExclusive("正在停止 shell 远控受控端…") {
             val cfg = _state.value.config
-            val (conn, port) = connectLocalAdb(manualPort ?: cfg.lastConnectPort.takeIf { it > 0 })
-            try {
-                LocalRemoteControlStore.saveLastConnectPort(port)
-                val status = queryRemoteStatus(conn)
-                applyStatus(port, status, isStart = false)
-                reportTelemetry("info", "rc_refresh_result", statusDetail(port, status))
-            } finally {
-                runCatching { conn.close() }
-            }
-        }
-    }
-
-    fun stopDaemon(manualPort: Int? = null) {
-        launchExclusive("正在停止远控受控端…") {
-            val cfg = _state.value.config
-            val (conn, port) = connectLocalAdb(manualPort ?: cfg.lastConnectPort.takeIf { it > 0 })
+            val (conn, port) = LocalRemoteControlShellHelper.connectLocalAdb(
+                manualPort ?: cfg.lastConnectPort.takeIf { it > 0 },
+                ::reportTelemetry,
+            )
             try {
                 LocalRemoteControlStore.saveLastConnectPort(port)
                 conn.shell(buildStopCommand())
                 delay(400)
-                val status = queryRemoteStatus(conn)
+                val status = LocalRemoteControlShellHelper.queryRemoteStatus(conn)
                 _state.update {
                     it.copy(
+                        shellModeActive = false,
                         activeLocalPort = port,
                         daemonRunning = status.running,
                         daemonOnline = false,
                         daemonPid = status.pid,
                         logTail = status.logTail,
-                        lastNotice = if (!status.running) "已停止本机远控受控端" else "停止指令已发送，请稍后刷新",
+                        lastNotice = "已停止本机远控受控端",
                         lastError = null,
                     )
                 }
@@ -179,18 +192,107 @@ object LocalRemoteControlManager {
         }
     }
 
-    private fun applyStatus(port: Int, status: RemoteDaemonStatus, isStart: Boolean) {
+    fun upgradeToShellMode(context: Context, manualPort: Int? = null) {
+        val appCtx = context.applicationContext
+        launchExclusive("正在切换到无线调试 shell 模式…") {
+            val cfg = _state.value.config
+            reportTelemetry("info", "rc_deploy_start", mapOf(
+                "manualPort" to (manualPort?.toString() ?: ""),
+                "lastPort" to cfg.lastConnectPort.toString(),
+                "daemonVersion" to cfg.daemonVersion,
+            ))
+            val localBin = LocalRemoteControlHost.builtinBinary(appCtx)
+                .takeIf { it.isFile && it.length() > 512 * 1024L }
+                ?: LocalRemoteControlShellHelper.ensureBinaryDownloaded(appCtx, cfg) { pct, text ->
+                    _state.update { it.copy(downloadProgress = pct, downloadStatus = text) }
+                }
+
+            _state.update { it.copy(busyStep = "正在连接本机无线调试…") }
+            val (conn, port) = LocalRemoteControlShellHelper.connectLocalAdb(
+                manualPort ?: cfg.lastConnectPort.takeIf { it > 0 },
+                ::reportTelemetry,
+            )
+            try {
+                LocalRemoteControlHost.stop(appCtx) { }
+                RemoteControlForegroundService.requestStop(appCtx)
+                _state.update { it.copy(activeLocalPort = port, shellModeActive = true) }
+                LocalRemoteControlStore.saveLastConnectPort(port)
+                LocalWeChatPluginStore.saveLastConnectPort(port)
+
+                val remoteVer = conn.shell("cat ${LocalRemoteControlShellHelper.REMOTE_DIR}/VERSION 2>/dev/null || true").trim()
+                val hasBin = conn.shell("test -x ${LocalRemoteControlShellHelper.REMOTE_BIN} && echo OK || true").trim()
+                val pushed = remoteVer != cfg.daemonVersion || hasBin != "OK"
+                if (pushed) {
+                    _state.update { it.copy(busyStep = "正在推送远控守护程序…") }
+                    conn.shell("mkdir -p ${LocalRemoteControlShellHelper.REMOTE_DIR} && ${buildStopCommand()}")
+                    delay(200)
+                    FileInputStream(localBin).use { fis ->
+                        conn.push(fis, LocalRemoteControlShellHelper.REMOTE_BIN, 493)
+                    }
+                    conn.shell(
+                        "chmod 755 ${LocalRemoteControlShellHelper.REMOTE_BIN} && " +
+                            "printf '%s' '${cfg.daemonVersion}' > ${LocalRemoteControlShellHelper.REMOTE_DIR}/VERSION",
+                    )
+                }
+
+                _state.update { it.copy(busyStep = "正在拉起 shell 后台守护进程…") }
+                val launchOut = conn.shell(buildLaunchCommand(cfg.serverUrl)).trim()
+
+                _state.update { it.copy(busyStep = "正在等待连接中转服务器…") }
+                var status = ShellDaemonStatus()
+                repeat(8) {
+                    delay(800)
+                    status = LocalRemoteControlShellHelper.queryRemoteStatus(conn)
+                    if (status.running && status.cli?.online == true) return@repeat
+                }
+                applyShellStatus(port, status, isStart = true)
+                val online = status.running && status.cli?.online == true
+                reportTelemetry(
+                    if (online) "info" else "warn",
+                    "rc_deploy_result",
+                    LocalRemoteControlShellHelper.statusDetail(port, status, pushed, launchOut),
+                )
+            } finally {
+                runCatching { conn.close() }
+            }
+        }
+    }
+
+    private fun applyBuiltinSnapshot(snap: BuiltinDaemonSnapshot, notice: String? = null) {
+        val cli = snap.cli
+        val online = snap.running && cli?.online == true
+        val resolvedNotice = notice ?: when {
+            online -> "已自动连上云端中转（免配对 · 4G/5G 可用）"
+            snap.running -> "内置远控运行中，正在连接服务器…"
+            else -> null
+        }
+        val err = snap.lastError ?: if (snap.running && !online && !cli?.lastError.isNullOrBlank()) cli?.lastError else null
+        _state.update {
+            it.copy(
+                builtinAvailable = snap.binaryAvailable,
+                binaryDownloaded = snap.binaryAvailable || it.binaryDownloaded,
+                shellModeActive = false,
+                daemonRunning = snap.running,
+                daemonOnline = online,
+                daemonPid = snap.pid,
+                deviceId = cli?.deviceId.orEmpty().ifBlank { it.deviceId },
+                hostname = cli?.hostname.orEmpty().ifBlank { it.hostname },
+                privilegeMode = cli?.privilegeMode.orEmpty().ifBlank { "app" },
+                logTail = snap.logTail,
+                lastNotice = resolvedNotice,
+                lastError = err,
+            )
+        }
+    }
+
+    private fun applyShellStatus(port: Int, status: ShellDaemonStatus, isStart: Boolean) {
         val cli = status.cli
         val online = status.running && cli?.online == true
         val notice = when {
-            online && isStart ->
-                "本机远控已连上服务器（PID ${status.pid} · ${cli?.privilegeMode.orEmpty().ifBlank { "shell" }}），现在可断开 Wi-Fi 切流量运行"
-            online ->
-                "在线中 · PID ${status.pid} · ${cli?.hostname.orEmpty().ifBlank { "Android" }}"
-            status.running ->
-                "守护进程运行中（PID ${status.pid}），正在重试连接服务器"
-            else ->
-                if (isStart) null else "远控受控端当前未运行"
+            online && isStart -> "shell 模式远控已上线（PID ${status.pid}），现在可切流量运行"
+            online -> "shell 模式在线 · PID ${status.pid}"
+            status.running -> "shell 守护进程运行中（PID ${status.pid}），正在重试建连"
+            else -> if (isStart) null else "远控受控端当前未运行"
         }
         val err = when {
             !status.running && isStart -> "守护进程未能保持运行，请查看下方日志"
@@ -205,7 +307,7 @@ object LocalRemoteControlManager {
                 daemonPid = status.pid,
                 deviceId = cli?.deviceId.orEmpty(),
                 hostname = cli?.hostname.orEmpty(),
-                privilegeMode = cli?.privilegeMode.orEmpty(),
+                privilegeMode = cli?.privilegeMode.orEmpty().ifBlank { "shell" },
                 logTail = status.logTail,
                 lastNotice = notice,
                 lastError = err,
@@ -216,14 +318,7 @@ object LocalRemoteControlManager {
     private fun launchExclusive(initialStep: String, block: suspend () -> Unit) {
         activeJob?.cancel()
         activeJob = scope.launch {
-            _state.update {
-                it.copy(
-                    busy = true,
-                    busyStep = initialStep,
-                    lastError = null,
-                    lastNotice = null,
-                )
-            }
+            _state.update { it.copy(busy = true, busyStep = initialStep, lastError = null, lastNotice = null) }
             try {
                 block()
             } catch (e: CancellationException) {
@@ -242,107 +337,6 @@ object LocalRemoteControlManager {
         }
     }
 
-    private suspend fun ensureBinaryDownloaded(context: Context, cfg: LocalRemoteControlConfig): File {
-        val target = binaryFile(context)
-        val expectedSha = cfg.daemonSha256.trim().lowercase()
-        if (target.isFile && target.length() > 512 * 1024L) {
-            if (expectedSha.isBlank() ||
-                LocalWeChatPluginDownloader.sha256Of(target).equals(expectedSha, ignoreCase = true)
-            ) {
-                _state.update { it.copy(binaryDownloaded = true, binarySizeBytes = target.length()) }
-                return target
-            }
-            runCatching { target.delete() }
-        }
-
-        target.parentFile?.mkdirs()
-        val part = File(target.parentFile, "$BIN_NAME.part")
-        _state.update {
-            it.copy(
-                busyStep = "正在下载远控守护程序…",
-                downloadProgress = 0f,
-                downloadStatus = "准备下载…",
-            )
-        }
-        val actualSha = LocalWeChatPluginDownloader.downloadWithSha256(cfg.daemonUrl, part) { pct, text ->
-            _state.update { it.copy(downloadProgress = pct, downloadStatus = text) }
-        }
-        if (expectedSha.isNotBlank() && !actualSha.equals(expectedSha, ignoreCase = true)) {
-            runCatching { part.delete() }
-            error("守护程序 SHA-256 校验失败，请重试")
-        }
-        if (target.exists()) target.delete()
-        if (!part.renameTo(target)) {
-            part.copyTo(target, overwrite = true)
-            part.delete()
-        }
-        _state.update {
-            it.copy(
-                binaryDownloaded = true,
-                binarySizeBytes = target.length(),
-                downloadProgress = null,
-                downloadStatus = "",
-            )
-        }
-        return target
-    }
-
-    private fun connectLocalAdb(preferredPort: Int?): Pair<DirectAdbConnection, Int> {
-        val discovered = DirectAdbTransport.discoverConnectService(
-            timeoutMs = 5_000,
-            includeLanDevices = false,
-        )
-        val candidates = buildList {
-            if (discovered != null) {
-                add(discovered)
-                add("127.0.0.1" to discovered.second)
-            }
-            if (preferredPort != null && preferredPort in 1..65535) {
-                add("127.0.0.1" to preferredPort)
-            }
-            val sharedPort = LocalWeChatPluginStore.load().lastConnectPort
-            if (sharedPort in 1..65535) {
-                add("127.0.0.1" to sharedPort)
-            }
-        }.distinct()
-
-        if (candidates.isEmpty()) {
-            reportTelemetry("warn", "rc_adb_no_candidates", mapOf("preferredPort" to (preferredPort?.toString() ?: "")))
-            error("未发现本机无线调试端口：请连任意 Wi-Fi，在「开发者选项」开启「无线调试」并完成下方本机配对，或手填当前无线调试端口")
-        }
-
-        val candStr = candidates.joinToString(",") { "${it.first}:${it.second}" }
-        var lastErr: Throwable? = null
-        for ((host, port) in candidates) {
-            try {
-                val conn = DirectAdbTransport.connect(host, port, timeoutMs = 5_000)
-                return conn to port
-            } catch (e: Throwable) {
-                lastErr = e
-            }
-        }
-        reportTelemetry("error", "rc_adb_connect_failed", mapOf(
-            "discovered" to (discovered?.let { "${it.first}:${it.second}" } ?: "none"),
-            "candidates" to candStr,
-            "error" to (lastErr?.message ?: lastErr?.javaClass?.simpleName ?: "unknown"),
-        ))
-        error("无法连接本机无线调试（${lastErr?.message ?: "连接失败"}）：请确认已开启「无线调试」并完成 6 位码自配对")
-    }
-
-    private fun statusDetail(port: Int, status: RemoteDaemonStatus, pushed: Boolean? = null, launchOut: String = "") =
-        buildMap {
-            put("port", port.toString())
-            if (pushed != null) put("pushed", pushed.toString())
-            if (launchOut.isNotEmpty()) put("launchOut", launchOut.take(200))
-            put("running", status.running.toString())
-            put("online", (status.running && status.cli?.online == true).toString())
-            put("pid", status.pid)
-            put("deviceId", status.cli?.deviceId.orEmpty())
-            put("privilegeMode", status.cli?.privilegeMode.orEmpty())
-            put("cliError", status.cli?.lastError.orEmpty())
-            put("logTail", status.logTail.takeLast(480))
-        }
-
     private fun reportTelemetry(level: String, event: String, detail: Map<String, String> = emptyMap()) {
         UpdateTelemetryReporter.report(
             level = level,
@@ -352,37 +346,4 @@ object LocalRemoteControlManager {
             page = TELEMETRY_PAGE,
         )
     }
-
-    private data class RemoteDaemonStatus(
-        val running: Boolean = false,
-        val pid: String = "",
-        val cli: RemoteControlCliStatus? = null,
-        val logTail: String = "",
-    )
-
-    private fun queryRemoteStatus(conn: DirectAdbConnection): RemoteDaemonStatus {
-        val pidOut = conn.shell(buildPidQueryCommand())
-            .trim()
-            .split(Regex("\\s+"))
-            .firstOrNull { it.all(Char::isDigit) && it.isNotEmpty() }
-            .orEmpty()
-        val cli = if (pidOut.isNotEmpty()) {
-            val raw = conn.shell(
-                "CLAWKIT_CONTROL_DATA_DIR=$REMOTE_DIR CLAWKIT_CONTROL_IPC=$REMOTE_IPC $REMOTE_BIN --cli status 2>/dev/null || true",
-            )
-            LocalRemoteControlStore.parseCliStatusJson(raw)
-        } else {
-            null
-        }
-        val logTail = conn.shell("tail -n 20 $REMOTE_LOG 2>/dev/null || true").trim()
-        return RemoteDaemonStatus(
-            running = pidOut.isNotEmpty(),
-            pid = pidOut,
-            cli = cli,
-            logTail = logTail,
-        )
-    }
-
-    private fun binaryFile(context: Context): File =
-        File(File(context.filesDir, SUBDIR), BIN_NAME)
 }

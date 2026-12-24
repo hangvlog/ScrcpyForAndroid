@@ -50,6 +50,7 @@ class LocalRemoteControlStoreTest {
     fun defaultDaemonUrlAndSha256AreValid() {
         assertTrue(LocalRemoteControlStore.DEFAULT_DAEMON_URL.startsWith("https://msstest.sankuai.com/"))
         assertEquals(64, LocalRemoteControlStore.DEFAULT_DAEMON_SHA256.length)
+        assertTrue(LocalRemoteControlConfig().autoStart)
     }
 
     @Test

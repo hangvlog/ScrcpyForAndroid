@@ -69,22 +69,23 @@ internal fun LocalRemoteControlCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "ClawKit 远控受控端（服务器中转 · 免 Root）",
+                    text = "ClawKit 远控受控端（默认自动在线）",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.primaryText,
                 )
                 val shortId = state.deviceId.take(8)
+                val modeTag = if (state.shellModeActive) "shell" else "内置免配对"
                 val statusLine = when {
                     state.daemonOnline ->
-                        "已连上中转服务器 · PID ${state.daemonPid} · ${state.privilegeMode.ifBlank { "shell" }}" +
+                        "已连上中转服务器（$modeTag）" +
                             if (shortId.isNotBlank()) " · ID $shortId…" else ""
                     state.daemonRunning ->
-                        "后台运行中（PID ${state.daemonPid}）· 正在连接服务器"
-                    state.binaryDownloaded ->
-                        "受控程序已下载（v${state.config.daemonVersion}）· 当前未启动"
+                        "正在自动连接中转服务器（$modeTag）…"
+                    state.builtinAvailable ->
+                        "已内置受控端（v${state.config.daemonVersion}）· 已暂停"
                     else ->
-                        "免配置一键接入 ClawKit Control（约 3.1 MB）"
+                        "免配对接入 ClawKit Control 云端中转"
                 }
                 Text(
                     text = statusLine,
@@ -95,7 +96,7 @@ internal fun LocalRemoteControlCard(
         }
 
         Text(
-            text = "通过云端服务器中转控制本机（传文件、执行命令、安装 APK）。无需和电脑同 Wi-Fi，启动后切 4G/5G 流量也持续在线；静默装软件需在开发者选项开「USB 安装」。",
+            text = "打开应用即自动连接云端服务器中转，无需无线调试配对、无需同 Wi-Fi，4G/5G 流量直接在线；支持云端传文件、执行命令与远程推 APK 拉起安装。",
             fontSize = 12.sp,
             lineHeight = 17.sp,
             color = palette.secondaryText,
@@ -138,18 +139,14 @@ internal fun LocalRemoteControlCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             PluginActionButton(
-                label = when {
-                    state.daemonRunning -> "重启远控"
-                    state.binaryDownloaded -> "一键启动远控"
-                    else -> "一键下载并启动"
-                },
+                label = if (state.daemonRunning) "重启远控" else "启动远控",
                 primary = true,
                 enabled = !state.busy,
                 palette = palette,
                 modifier = Modifier.weight(1f),
                 onClick = {
                     haptic.contextClick()
-                    LocalRemoteControlManager.deployAndStart(context, parsedManualPort)
+                    LocalRemoteControlManager.startOrRestartBuiltin(context)
                 },
             )
             if (state.daemonRunning) {
@@ -160,7 +157,7 @@ internal fun LocalRemoteControlCard(
                     palette = palette,
                     onClick = {
                         haptic.contextClick()
-                        LocalRemoteControlManager.stopDaemon(parsedManualPort)
+                        LocalRemoteControlManager.stopDaemon(context, parsedManualPort)
                     },
                 )
             }
@@ -171,10 +168,22 @@ internal fun LocalRemoteControlCard(
                 palette = palette,
                 onClick = {
                     haptic.contextClick()
-                    LocalRemoteControlManager.refreshStatus(parsedManualPort)
+                    LocalRemoteControlManager.refreshStatus(context, parsedManualPort)
                 },
             )
         }
+
+        PluginActionButton(
+            label = if (state.shellModeActive) "重新拉起无线调试 shell 模式" else "升级为无线调试 shell 模式（可选）",
+            primary = false,
+            enabled = !state.busy,
+            palette = palette,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                haptic.contextClick()
+                LocalRemoteControlManager.upgradeToShellMode(context, parsedManualPort)
+            },
+        )
 
         if (state.logTail.isNotBlank()) {
             PluginActionButton(

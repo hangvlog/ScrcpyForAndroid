@@ -59,8 +59,8 @@ android {
         applicationId = "io.github.hangvlog.scrcpyforandroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 66
-        versionName = "0.7.12"
+        versionCode = 67
+        versionName = "0.7.13"
 
         externalNativeBuild {
             cmake {
@@ -110,6 +110,10 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // Extract native binaries to nativeLibraryDir so Android 10-16 W^X allows execve of bundled daemon.
+            useLegacyPackaging = true
+        }
         resources {
             excludes += listOf(
                 "META-INF/LICENSE.md",
@@ -276,8 +280,55 @@ val downloadScrcpyServer by tasks.registering {
     }
 }
 
+val rcDaemonDir = "${project.projectDir}/src/main/jniLibs/arm64-v8a"
+val rcDaemonFile = "$rcDaemonDir/libclawkit_control_daemon.so"
+val rcDaemonUrl =
+    "https://msstest.sankuai.com/web-projects/static/hitl-platform/clawkit-control/android/0.1.6-android.1/clawkit-control-daemon-arm64"
+val rcDaemonSha256 = "9b56494610dc8fb3c3495b2e1420e99f3862e06334cf1221d1d0790484eec99c"
+
+val downloadRemoteControlDaemon by tasks.registering {
+    description = "Download Android arm64 clawkit-control-daemon into jniLibs if absent or SHA256 mismatch"
+    group = "build setup"
+
+    inputs.property("downloadUrl", rcDaemonUrl)
+    inputs.property("expectedSha256", rcDaemonSha256)
+    outputs.file(rcDaemonFile)
+
+    doLast {
+        val file = outputs.files.singleFile
+        val url = inputs.properties["downloadUrl"] as String
+        val expectedSha = inputs.properties["expectedSha256"] as String
+        file.parentFile.mkdirs()
+
+        fun sha256Of(f: File): String = f.inputStream().use { input ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(8192)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        if (!file.exists() || sha256Of(file) != expectedSha) {
+            logger.lifecycle("Downloading bundled clawkit-control-daemon (arm64-v8a)...")
+            URI(url).toURL().openStream().use { input ->
+                file.outputStream().use { output -> input.copyTo(output) }
+            }
+            val actualSha = sha256Of(file)
+            require(actualSha == expectedSha) {
+                "SHA256 mismatch for libclawkit_control_daemon.so: expected $expectedSha, got $actualSha"
+            }
+            logger.lifecycle("libclawkit_control_daemon.so downloaded and verified.")
+        } else {
+            logger.lifecycle("libclawkit_control_daemon.so exists with correct SHA256, skip download.")
+        }
+    }
+}
+
 tasks.named("preBuild") {
-    dependsOn(downloadScrcpyServer)
+    dependsOn(downloadScrcpyServer, downloadRemoteControlDaemon)
 }
 
 // 语言接线校验: 保证新加的 Activity 不会绕过 LocalizedActivity, 且多语言配置三处一致

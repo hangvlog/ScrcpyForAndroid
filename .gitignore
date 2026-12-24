@@ -48,4 +48,7 @@ abandoned_assets/
 # scrcpy-server binary (downloaded by Gradle during build)
 app/src/main/assets/bin/scrcpy-server-v*
 
+# bundled clawkit-control-daemon binary (downloaded by Gradle during build)
+app/src/main/jniLibs/arm64-v8a/libclawkit_control_daemon.so
+
 docs/
