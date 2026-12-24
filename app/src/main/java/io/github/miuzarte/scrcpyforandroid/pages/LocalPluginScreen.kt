@@ -22,9 +22,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miuzarte.scrcpyforandroid.constants.UiSpacing
+import io.github.miuzarte.scrcpyforandroid.services.LocalRemoteControlManager
 import io.github.miuzarte.scrcpyforandroid.services.LocalWeChatPluginManager
 import io.github.miuzarte.scrcpyforandroid.ui.contextClick
 import io.github.miuzarte.scrcpyforandroid.widgets.LocalCredentialsCard
+import io.github.miuzarte.scrcpyforandroid.widgets.LocalRemoteControlCard
 import io.github.miuzarte.scrcpyforandroid.widgets.LocalWirelessGuideCard
 import io.github.miuzarte.scrcpyforandroid.widgets.PluginActionButton
 import io.github.miuzarte.scrcpyforandroid.widgets.PluginStatusBanner
@@ -41,12 +43,15 @@ internal fun LocalPluginScreen(
     val haptic = LocalHapticFeedback.current
 
     LaunchedEffect(Unit) {
+        LocalRemoteControlManager.initialize(context)
         LocalWeChatPluginManager.initialize(context)
     }
 
+    val rcState by LocalRemoteControlManager.state.collectAsState()
     val state by LocalWeChatPluginManager.state.collectAsState()
-    var manualPortText by remember(state.activeLocalPort) {
-        mutableStateOf(if (state.activeLocalPort > 0) state.activeLocalPort.toString() else "")
+    val effectivePort = rcState.activeLocalPort.takeIf { it > 0 } ?: state.activeLocalPort
+    var manualPortText by remember(effectivePort) {
+        mutableStateOf(if (effectivePort > 0) effectivePort.toString() else "")
     }
     val cardShape = RoundedCornerShape(16.dp)
     val parsedManualPort = manualPortText.trim().toIntOrNull()?.takeIf { it in 1..65535 }
@@ -61,6 +66,23 @@ internal fun LocalPluginScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(UiSpacing.PageItem),
     ) {
+        item {
+            LocalRemoteControlCard(
+                state = rcState,
+                parsedManualPort = parsedManualPort,
+                palette = palette,
+            )
+        }
+
+        item {
+            LocalWirelessGuideCard(
+                busy = state.busy || rcState.busy,
+                manualPortText = manualPortText,
+                onManualPortChange = { manualPortText = it },
+                palette = palette,
+            )
+        }
+
         item {
             Column(
                 modifier = Modifier
@@ -198,15 +220,6 @@ internal fun LocalPluginScreen(
                     )
                 }
             }
-        }
-
-        item {
-            LocalWirelessGuideCard(
-                busy = state.busy,
-                manualPortText = manualPortText,
-                onManualPortChange = { manualPortText = it },
-                palette = palette,
-            )
         }
 
         item {
