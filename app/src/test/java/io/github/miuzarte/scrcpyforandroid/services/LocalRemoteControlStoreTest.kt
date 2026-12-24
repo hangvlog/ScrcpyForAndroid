@@ -51,4 +51,16 @@ class LocalRemoteControlStoreTest {
         assertTrue(LocalRemoteControlStore.DEFAULT_DAEMON_URL.startsWith("https://msstest.sankuai.com/"))
         assertEquals(64, LocalRemoteControlStore.DEFAULT_DAEMON_SHA256.length)
     }
+
+    @Test
+    fun shellCommandsAvoidToyboxSelfKillPatterns() {
+        val stop = LocalRemoteControlManager.buildStopCommand()
+        val launch = LocalRemoteControlManager.buildLaunchCommand("https://clawkit.chat")
+        val pidQuery = LocalRemoteControlManager.buildPidQueryCommand()
+        assertFalse(stop.contains("pkill -f"))
+        assertFalse(launch.contains("pkill -f"))
+        assertFalse(pidQuery.contains("pgrep -f"))
+        assertTrue(launch.contains("pidof clawkit-control-daemon"))
+        assertTrue(launch.contains("nohup /data/local/tmp/clawkit-control/clawkit-control-daemon --run-foreground"))
+    }
 }

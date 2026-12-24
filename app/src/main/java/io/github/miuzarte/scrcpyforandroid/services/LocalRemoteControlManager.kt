@@ -68,6 +68,22 @@ object LocalRemoteControlManager {
         }
     }
 
+    internal fun buildStopCommand(): String =
+        "for p in \$(pidof $BIN_NAME 2>/dev/null); do kill \"\$p\" 2>/dev/null || true; done"
+
+    internal fun buildLaunchCommand(serverUrl: String): String {
+        val safeServer = serverUrl.replace("'", "")
+        return "${buildStopCommand()}; sleep 0.3; " +
+            "CLAWKIT_CONTROL_DATA_DIR=$REMOTE_DIR " +
+            "CLAWKIT_CONTROL_IPC=$REMOTE_IPC " +
+            "CLAWKIT_CONTROL_SERVER='$safeServer' " +
+            "nohup $REMOTE_BIN --run-foreground >$REMOTE_LOG 2>&1 </dev/null & " +
+            "sleep 0.3; echo LAUNCHED"
+    }
+
+    internal fun buildPidQueryCommand(): String =
+        "pidof $BIN_NAME 2>/dev/null || true"
+
     fun deployAndStart(context: Context, manualPort: Int? = null) {
         val appCtx = context.applicationContext
         launchExclusive("正在准备 ClawKit 远控受控端…") {
@@ -85,7 +101,7 @@ object LocalRemoteControlManager {
                 val hasBin = conn.shell("test -x $REMOTE_BIN && echo OK || true").trim()
                 if (remoteVer != cfg.daemonVersion || hasBin != "OK") {
                     _state.update { it.copy(busyStep = "正在推送远控守护程序（约 3.1 MB）…") }
-                    conn.shell("mkdir -p $REMOTE_DIR && pkill -f '$REMOTE_BIN' 2>/dev/null || true")
+                    conn.shell("mkdir -p $REMOTE_DIR && ${buildStopCommand()}")
                     delay(200)
                     FileInputStream(localBin).use { fis ->
                         conn.push(fis, REMOTE_BIN, 493)
@@ -94,16 +110,7 @@ object LocalRemoteControlManager {
                 }
 
                 _state.update { it.copy(busyStep = "正在拉起后台远控守护进程…") }
-                val safeServer = cfg.serverUrl.replace("'", "")
-                conn.shell(
-                    "pkill -f '$REMOTE_BIN' 2>/dev/null || true; " +
-                        "sleep 0.3; " +
-                        "CLAWKIT_CONTROL_DATA_DIR=$REMOTE_DIR " +
-                        "CLAWKIT_CONTROL_IPC=$REMOTE_IPC " +
-                        "CLAWKIT_CONTROL_SERVER='$safeServer' " +
-                        "nohup $REMOTE_BIN --run-foreground >$REMOTE_LOG 2>&1 </dev/null & " +
-                        "sleep 0.3; echo LAUNCHED",
-                )
+                conn.shell(buildLaunchCommand(cfg.serverUrl))
 
                 _state.update { it.copy(busyStep = "正在等待连接中转服务器…") }
                 var status = RemoteDaemonStatus()
@@ -139,7 +146,7 @@ object LocalRemoteControlManager {
             val (conn, port) = connectLocalAdb(manualPort ?: cfg.lastConnectPort.takeIf { it > 0 })
             try {
                 LocalRemoteControlStore.saveLastConnectPort(port)
-                conn.shell("pkill -f '$REMOTE_BIN' 2>/dev/null || true")
+                conn.shell(buildStopCommand())
                 delay(400)
                 val status = queryRemoteStatus(conn)
                 _state.update {
@@ -305,7 +312,7 @@ object LocalRemoteControlManager {
     )
 
     private fun queryRemoteStatus(conn: DirectAdbConnection): RemoteDaemonStatus {
-        val pidOut = conn.shell("pidof $BIN_NAME 2>/dev/null || pgrep -f '$REMOTE_BIN' 2>/dev/null || true")
+        val pidOut = conn.shell(buildPidQueryCommand())
             .trim()
             .split(Regex("\\s+"))
             .firstOrNull { it.all(Char::isDigit) && it.isNotEmpty() }
