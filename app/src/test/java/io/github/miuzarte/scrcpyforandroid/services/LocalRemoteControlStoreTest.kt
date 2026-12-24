@@ -61,6 +61,9 @@ class LocalRemoteControlStoreTest {
         assertFalse(launch.contains("pkill -f"))
         assertFalse(pidQuery.contains("pgrep -f"))
         assertTrue(launch.contains("pidof clawkit-control-daemon"))
+        assertTrue(launch.contains("setsid /data/local/tmp/clawkit-control/clawkit-control-daemon --run-foreground"))
         assertTrue(launch.contains("nohup /data/local/tmp/clawkit-control/clawkit-control-daemon --run-foreground"))
+        assertTrue(pidQuery.contains("pidof clawkit-control-daemon"))
+        assertTrue(pidQuery.contains("pidof clawkit-control"))
     }
 }

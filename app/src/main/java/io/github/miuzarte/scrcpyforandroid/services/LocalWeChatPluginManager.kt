@@ -105,8 +105,25 @@ object LocalWeChatPluginManager {
                 if (!res.success) {
                     error("无线调试配对未通过，请确认 6 位配对码与端口正确")
                 }
+                UpdateTelemetryReporter.report(
+                    level = "info",
+                    type = "behavior",
+                    message = "rc_local_pair_ok",
+                    detail = mapOf("port" to port.toString()),
+                    page = "/plugins/remote-control",
+                )
                 _state.update { it.copy(lastNotice = "本机无线调试配对成功，可直接一键启动插件", lastError = null) }
             }.onFailure { err ->
+                UpdateTelemetryReporter.report(
+                    level = "error",
+                    type = "api_error",
+                    message = "rc_local_pair_failed",
+                    detail = mapOf(
+                        "port" to port.toString(),
+                        "error" to (err.message ?: err.javaClass.simpleName),
+                    ),
+                    page = "/plugins/remote-control",
+                )
                 _state.update { it.copy(lastError = "配对失败：${err.message}", lastNotice = null) }
             }
         }

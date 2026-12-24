@@ -59,8 +59,8 @@ android {
         applicationId = "io.github.hangvlog.scrcpyforandroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 65
-        versionName = "0.7.11"
+        versionCode = 66
+        versionName = "0.7.12"
 
         externalNativeBuild {
             cmake {

@@ -68,26 +68,39 @@ object LocalRemoteControlManager {
         }
     }
 
+    private const val TELEMETRY_PAGE = "/plugins/remote-control"
+
     internal fun buildStopCommand(): String =
-        "for p in \$(pidof $BIN_NAME 2>/dev/null); do kill \"\$p\" 2>/dev/null || true; done"
+        "for p in \$(pidof $BIN_NAME 2>/dev/null) \$(pidof ${BIN_NAME.take(15)} 2>/dev/null); do kill \"\$p\" 2>/dev/null || true; done"
 
     internal fun buildLaunchCommand(serverUrl: String): String {
         val safeServer = serverUrl.replace("'", "")
-        return "${buildStopCommand()}; sleep 0.3; " +
-            "CLAWKIT_CONTROL_DATA_DIR=$REMOTE_DIR " +
+        val envPrefix = "CLAWKIT_CONTROL_DATA_DIR=$REMOTE_DIR " +
             "CLAWKIT_CONTROL_IPC=$REMOTE_IPC " +
-            "CLAWKIT_CONTROL_SERVER='$safeServer' " +
-            "nohup $REMOTE_BIN --run-foreground >$REMOTE_LOG 2>&1 </dev/null & " +
+            "CLAWKIT_CONTROL_SERVER='$safeServer'"
+        return "${buildStopCommand()}; sleep 0.3; " +
+            "if command -v setsid >/dev/null 2>&1; then " +
+            "$envPrefix setsid $REMOTE_BIN --run-foreground >$REMOTE_LOG 2>&1 </dev/null & " +
+            "else $envPrefix nohup $REMOTE_BIN --run-foreground >$REMOTE_LOG 2>&1 </dev/null & fi; " +
             "sleep 0.3; echo LAUNCHED"
     }
 
     internal fun buildPidQueryCommand(): String =
-        "pidof $BIN_NAME 2>/dev/null || true"
+        "pidof $BIN_NAME 2>/dev/null || pidof ${BIN_NAME.take(15)} 2>/dev/null || true"
 
     fun deployAndStart(context: Context, manualPort: Int? = null) {
         val appCtx = context.applicationContext
         launchExclusive("正在准备 ClawKit 远控受控端…") {
             val cfg = _state.value.config
+            reportTelemetry(
+                level = "info",
+                event = "rc_deploy_start",
+                detail = mapOf(
+                    "manualPort" to (manualPort?.toString() ?: ""),
+                    "lastPort" to cfg.lastConnectPort.toString(),
+                    "daemonVersion" to cfg.daemonVersion,
+                ),
+            )
             val localBin = ensureBinaryDownloaded(appCtx, cfg)
 
             _state.update { it.copy(busyStep = "正在连接本机无线调试…") }
@@ -99,7 +112,8 @@ object LocalRemoteControlManager {
 
                 val remoteVer = conn.shell("cat $REMOTE_DIR/VERSION 2>/dev/null || true").trim()
                 val hasBin = conn.shell("test -x $REMOTE_BIN && echo OK || true").trim()
-                if (remoteVer != cfg.daemonVersion || hasBin != "OK") {
+                val pushed = remoteVer != cfg.daemonVersion || hasBin != "OK"
+                if (pushed) {
                     _state.update { it.copy(busyStep = "正在推送远控守护程序（约 3.1 MB）…") }
                     conn.shell("mkdir -p $REMOTE_DIR && ${buildStopCommand()}")
                     delay(200)
@@ -110,16 +124,33 @@ object LocalRemoteControlManager {
                 }
 
                 _state.update { it.copy(busyStep = "正在拉起后台远控守护进程…") }
-                conn.shell(buildLaunchCommand(cfg.serverUrl))
+                val launchOut = conn.shell(buildLaunchCommand(cfg.serverUrl)).trim()
 
                 _state.update { it.copy(busyStep = "正在等待连接中转服务器…") }
                 var status = RemoteDaemonStatus()
-                repeat(5) {
+                repeat(8) {
                     delay(800)
                     status = queryRemoteStatus(conn)
                     if (status.running && status.cli?.online == true) return@repeat
                 }
                 applyStatus(port, status, isStart = true)
+                val online = status.running && status.cli?.online == true
+                reportTelemetry(
+                    level = if (online) "info" else "warn",
+                    event = "rc_deploy_result",
+                    detail = mapOf(
+                        "port" to port.toString(),
+                        "pushed" to pushed.toString(),
+                        "launchOut" to launchOut.take(200),
+                        "running" to status.running.toString(),
+                        "online" to online.toString(),
+                        "pid" to status.pid,
+                        "deviceId" to status.cli?.deviceId.orEmpty(),
+                        "privilegeMode" to status.cli?.privilegeMode.orEmpty(),
+                        "cliError" to status.cli?.lastError.orEmpty(),
+                        "logTail" to status.logTail.takeLast(480),
+                    ),
+                )
             } finally {
                 runCatching { conn.close() }
             }
@@ -134,6 +165,19 @@ object LocalRemoteControlManager {
                 LocalRemoteControlStore.saveLastConnectPort(port)
                 val status = queryRemoteStatus(conn)
                 applyStatus(port, status, isStart = false)
+                reportTelemetry(
+                    level = "info",
+                    event = "rc_refresh_result",
+                    detail = mapOf(
+                        "port" to port.toString(),
+                        "running" to status.running.toString(),
+                        "online" to (status.running && status.cli?.online == true).toString(),
+                        "pid" to status.pid,
+                        "deviceId" to status.cli?.deviceId.orEmpty(),
+                        "cliError" to status.cli?.lastError.orEmpty(),
+                        "logTail" to status.logTail.takeLast(480),
+                    ),
+                )
             } finally {
                 runCatching { conn.close() }
             }
@@ -217,6 +261,16 @@ object LocalRemoteControlManager {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "remote control daemon operation failed", e)
+                val step = _state.value.busyStep
+                reportTelemetry(
+                    level = "error",
+                    event = "rc_operation_failed",
+                    detail = mapOf(
+                        "step" to step,
+                        "errorClass" to e.javaClass.simpleName,
+                        "error" to (e.message ?: e.javaClass.simpleName),
+                    ),
+                )
                 _state.update { it.copy(lastError = e.message ?: e.javaClass.simpleName) }
             } finally {
                 _state.update { it.copy(busy = false, busyStep = "", downloadProgress = null) }
@@ -289,9 +343,15 @@ object LocalRemoteControlManager {
         }.distinct()
 
         if (candidates.isEmpty()) {
+            reportTelemetry(
+                level = "warn",
+                event = "rc_adb_no_candidates",
+                detail = mapOf("preferredPort" to (preferredPort?.toString() ?: "")),
+            )
             error("未发现本机无线调试端口：请连任意 Wi-Fi，在「开发者选项」开启「无线调试」并完成下方本机配对，或手填当前无线调试端口")
         }
 
+        val candStr = candidates.joinToString(",") { "${it.first}:${it.second}" }
         var lastErr: Throwable? = null
         for ((host, port) in candidates) {
             try {
@@ -301,7 +361,30 @@ object LocalRemoteControlManager {
                 lastErr = e
             }
         }
+        reportTelemetry(
+            level = "error",
+            event = "rc_adb_connect_failed",
+            detail = mapOf(
+                "discovered" to (discovered?.let { "${it.first}:${it.second}" } ?: "none"),
+                "candidates" to candStr,
+                "error" to (lastErr?.message ?: lastErr?.javaClass?.simpleName ?: "unknown"),
+            ),
+        )
         error("无法连接本机无线调试（${lastErr?.message ?: "连接失败"}）：请确认已开启「无线调试」并完成 6 位码自配对")
+    }
+
+    private fun reportTelemetry(
+        level: String,
+        event: String,
+        detail: Map<String, String> = emptyMap(),
+    ) {
+        UpdateTelemetryReporter.report(
+            level = level,
+            type = if (level == "error") "api_error" else "behavior",
+            message = event,
+            detail = detail,
+            page = TELEMETRY_PAGE,
+        )
     }
 
     private data class RemoteDaemonStatus(
